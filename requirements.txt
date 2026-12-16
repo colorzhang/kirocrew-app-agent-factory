@@ -1,6 +1,7 @@
 # The control plane's packages for the Kiro Crew app backend (app.json `backend`): Kiro Crew installs this file into
-# the app's data directory with its own Python before it starts factory/kirocrew/launch.py. Keep it in step with
-# `dependencies` in pyproject.toml, which the development virtualenv installs.
+# the app's data directory with its own Python before it starts factory/kirocrew/launch.py. The development
+# virtualenv installs it too (README, 开发与测试). There is no pyproject.toml: Kiro Crew's desktop app refuses to
+# install, from the App Store, an app whose root has one, because it would mean a pip build into its own interpreter.
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2.7

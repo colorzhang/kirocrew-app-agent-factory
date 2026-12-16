@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Agent Factory · 控制室</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      // Apply the persisted theme and language before first paint (keys shared with src/store/view.ts).
+      (function () {
+        try {
+          var theme = localStorage.getItem('af.theme');
+          var lang = localStorage.getItem('af.language');
+          var root = document.documentElement;
+          root.dataset.theme = theme === 'light' ? 'light' : 'dark';
+          root.lang = lang === 'en' ? 'en' : 'zh-CN';
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-BcaXpYjJ.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-BAfYE-vQ.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

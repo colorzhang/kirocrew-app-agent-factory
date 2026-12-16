@@ -16,11 +16,12 @@ __pycache__/
 *.egg-info/
 
 # web
+# web/dist/ and ui/dist/ are committed on purpose: an install from the App Store is a plain git clone and runs no
+# build, so the dashboard the backend serves and the app's page must be in the repository (scripts/kirocrew-app.sh
+# build, then commit them with the change to web/ or ui/ that produced them).
 web/node_modules/
-web/dist/
 web/.vite/
 ui/node_modules/
-ui/dist/
 *.tsbuildinfo
 
 # packed app (scripts/kirocrew-app.sh pack)

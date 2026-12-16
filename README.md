@@ -148,7 +148,7 @@ scripts/infra.sh deploy | env | status | destroy    # 0.2.0 的 CloudFormation �
 ## 开发与测试
 
 ```bash
-uv venv --python 3.12 .venv && uv pip install -e '.[dev]'
+uv venv --python 3.12 .venv && uv pip install -r requirements.txt 'pytest-asyncio>=0.23' 'ruff>=0.5'
 .venv/bin/python -m pytest tests/                       # 约 3 分钟；不碰真实的 Kiro Crew、AWS 和 GitHub
 
 # 不花钱看大屏：模拟运行（界面上标明「模拟数据」），可模拟到 999 个 helper

@@ -1,6 +1,7 @@
 {
   "name": "agent-factory",
   "version": "0.3.0",
+  "minKiroCrewVersion": "0.15.0",
   "displayName": "Agent Factory",
   "description": "An AI software factory that runs in your crew: from a one-line brief a planner writes the spec and black-box acceptance tests, an adversarial reviewer checks them, and one lead plus N helper agents, each in a Kiro Crew session of its own, build the product until every test passes on main. The factory's control-room dashboard is this app's page, and the Agent Factory Operator agent runs the factory for you from chat.",
   "author": "zhwenju",

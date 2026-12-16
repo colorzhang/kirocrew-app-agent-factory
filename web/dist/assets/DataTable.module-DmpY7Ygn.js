@@ -1,0 +1,1 @@
+const t="_wrap_1fkz4_1",_="_table_1fkz4_2",e="_th_1fkz4_9",o="_sortable_1fkz4_10",s="_sortIcon_1fkz4_12",c="_sorted_1fkz4_13",n="_dense_1fkz4_17",a="_mono_1fkz4_19",r="_truncate_1fkz4_20",k="_clickable_1fkz4_21",l="_selected_1fkz4_24",f="_empty_1fkz4_26",z={wrap:t,table:_,th:e,sortable:o,sortIcon:s,sorted:c,dense:n,mono:a,truncate:r,clickable:k,selected:l,empty:f};export{z as d};
