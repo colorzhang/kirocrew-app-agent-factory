@@ -1,0 +1,27 @@
+.dock {
+  grid-area: dock;
+  display: flex; align-items: center; gap: 14px;
+  height: 76px; padding: 0 16px;
+  background: var(--bg-2); border-top: 1px solid var(--line);
+  position: relative; z-index: 40;
+}
+.controls { display: flex; align-items: center; gap: 8px; flex: none; }
+.play { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line-2); color: var(--ink); background: var(--surface); transition: border-color .15s, color .15s; }
+.play:hover { border-color: var(--accent); color: var(--accent); }
+.playing { color: var(--accent); }
+.speed { width: 44px; height: 28px; border: 1px solid var(--line); border-radius: var(--r); font: 600 13px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.speed:hover { border-color: var(--line-2); color: var(--ink); }
+.track { flex: 1; min-width: 0; height: 58px; }
+.canvas { cursor: col-resize; touch-action: none; border-radius: 3px; }
+.readout { display: flex; flex-direction: column; align-items: flex-end; flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; line-height: 1.3; min-width: 108px; }
+.cursorT { font-size: 15px; font-weight: 600; color: var(--ink); }
+.replaying { color: var(--warn); }
+.endT { font-size: 11px; color: var(--muted); }
+.back { flex: none; }
+.backActive { border-color: var(--ok); color: var(--ok); }
+.tip { display: flex; flex-direction: column; gap: 2px; }
+.tipTime { display: flex; gap: 10px; align-items: baseline; font: 600 12.5px var(--mono); font-variant-numeric: tabular-nums; }
+.tipPassed { font-weight: 400; color: var(--muted); }
+.tipRound { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); }
+.tipMoment { color: var(--ink-2); max-width: 320px; }
+.tipKind { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--accent); margin-right: 4px; }

@@ -1,0 +1,115 @@
+1
+00:00:01,000 --> 00:00:06,033
+This is Agent Factory: an AI software factory that runs inside Kiro Crew.
+
+2
+00:00:07,600 --> 00:00:12,833
+You give it a one-line brief. A planner turns it into a spec and black-box acceptance tests.
+
+3
+00:00:12,933 --> 00:00:16,467
+An adversarial reviewer attacks that spec, and you approve it.
+
+4
+00:00:16,533 --> 00:00:23,700
+Then one lead and up to fifteen helpers, each in its own Kiro Crew session, build until every test passes on main.
+
+5
+00:00:25,167 --> 00:00:30,633
+To set it up, install the app from your checkout, and enable it in Kiro Crew's app library.
+
+6
+00:00:30,700 --> 00:00:34,900
+It starts in demo mode: replays and simulations, free of charge.
+
+7
+00:00:35,000 --> 00:00:39,700
+For real runs, switch to factory mode. Agents then spend Kiro credits.
+
+8
+00:00:41,467 --> 00:00:45,633
+Step one: create a run. Give it a short name and a brief.
+
+9
+00:00:45,733 --> 00:00:48,367
+Our demo asks for an agentic CRM.
+
+10
+00:00:48,433 --> 00:00:52,333
+Set the team size, the models, a hard budget and a time limit.
+
+11
+00:00:52,400 --> 00:00:55,167
+Or ask the Operator agent to do all this from chat.
+
+12
+00:00:56,833 --> 00:01:01,267
+Step two: approve the spec. This checklist is what the team will be graded on.
+
+13
+00:01:02,767 --> 00:01:05,467
+The reviewer found blockers and sent it back once.
+
+14
+00:01:05,533 --> 00:01:07,533
+Nothing is built until you approve.
+
+15
+00:01:09,433 --> 00:01:11,733
+Step three: watch the team work.
+
+16
+00:01:11,800 --> 00:01:16,267
+Every session reaches models, Git and the shared database through one gateway.
+
+17
+00:01:16,333 --> 00:01:20,533
+The numbers beside it track tests passed, merge requests and cost.
+
+18
+00:01:20,600 --> 00:01:22,900
+Drag the timeline to replay any moment.
+
+19
+00:01:24,400 --> 00:01:28,833
+In the swarm, each dot is an agent, parked at the feature it is working on.
+
+20
+00:01:28,933 --> 00:01:31,167
+Features fill in as they pass on main.
+
+21
+00:01:32,667 --> 00:01:36,733
+Agents coordinate only through Git, and through tables the lead designed.
+
+22
+00:01:38,200 --> 00:01:43,133
+Only the merge job moves main, after grading each merge request in a fresh checkout.
+
+23
+00:01:44,600 --> 00:01:50,833
+Step four: stay in control. There is no sandbox, so a monitor checks every tool call before it runs.
+
+24
+00:01:50,900 --> 00:01:55,400
+Flagged and blocked calls show up here. Click one to read that agent's conversation.
+
+25
+00:01:57,667 --> 00:02:02,867
+You can message the lead, pause or stop at any time, and a hard budget caps the spend.
+
+26
+00:02:04,433 --> 00:02:09,167
+Step five: iterate. When everything is green, send a new instruction.
+
+27
+00:02:09,267 --> 00:02:13,300
+The next round builds on the same repository, team database and history.
+
+28
+00:02:15,300 --> 00:02:22,133
+Here, ninety-three features for about thirty dollars. Tests cannot judge looks, so review the result yourself.
+
+29
+00:02:23,833 --> 00:02:26,700
+Start in demo mode, then launch your first run.

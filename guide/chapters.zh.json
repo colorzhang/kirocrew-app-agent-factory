@@ -1,0 +1,54 @@
+{
+ "title": "Kiro Crew 上的 Agent Factory：使用指南",
+ "duration": 150,
+ "chapters": [
+  {
+   "id": "intro",
+   "title": "它是什么",
+   "start": 0,
+   "end": 23.833
+  },
+  {
+   "id": "setup",
+   "title": "安装",
+   "start": 23.833,
+   "end": 38.233
+  },
+  {
+   "id": "create",
+   "title": "新建运行",
+   "start": 38.233,
+   "end": 54.067
+  },
+  {
+   "id": "spec",
+   "title": "批准规格",
+   "start": 54.067,
+   "end": 66.767
+  },
+  {
+   "id": "watch",
+   "title": "看团队干活",
+   "start": 66.767,
+   "end": 102.733
+  },
+  {
+   "id": "control",
+   "title": "保持掌控",
+   "start": 102.733,
+   "end": 122.3
+  },
+  {
+   "id": "iterate",
+   "title": "迭代",
+   "start": 122.3,
+   "end": 133.6
+  },
+  {
+   "id": "result",
+   "title": "结果",
+   "start": 133.6,
+   "end": 150
+  }
+ ]
+}

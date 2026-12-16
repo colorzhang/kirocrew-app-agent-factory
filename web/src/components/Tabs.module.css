@@ -1,0 +1,14 @@
+.tabs { display: flex; align-items: stretch; }
+.tab { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--muted); font-size: 13px; transition: color .15s, background .15s, border-color .15s; }
+.tab:hover:not(:disabled) { color: var(--ink); }
+.tab:disabled { opacity: .45; }
+.badge { font: 11px var(--mono); font-variant-numeric: tabular-nums; padding: 1px 5px; border-radius: 8px; background: var(--surface-2); color: var(--muted); }
+
+.underline { gap: 20px; border-bottom: 1px solid var(--line); }
+.underline .tab { padding: 8px 0; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.underline .active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+
+.segmented { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--bg-2); }
+.segmented .tab { padding: 0 10px; height: 26px; font-size: 12.5px; border-right: 1px solid var(--line); }
+.segmented .tab:last-child { border-right: 0; }
+.segmented .active { background: var(--surface-2); color: var(--accent); font-weight: 600; }

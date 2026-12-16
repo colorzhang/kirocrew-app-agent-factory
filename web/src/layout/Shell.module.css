@@ -1,0 +1,15 @@
+.shell {
+  display: grid; height: 100vh; min-width: 1280px;
+  grid-template-columns: 72px minmax(0, 1fr);
+  grid-template-rows: 52px auto minmax(0, 1fr) 76px;      /* the launch band's row is empty (0) outside a round's launch */
+  grid-template-areas: "top top" "nav band" "nav main" "dock dock";
+  position: relative;
+}
+.main { grid-area: main; overflow: auto; min-width: 0; position: relative; scrollbar-gutter: stable; }
+
+/* Drawer: overlays the main area on narrower screens, takes its own column on wide ones (≥ 1680px). */
+.shell > aside { position: absolute; top: 52px; right: 0; bottom: 76px; }
+@media (min-width: 1680px) {
+  .withDrawer { grid-template-columns: 72px minmax(0, 1fr) 480px; grid-template-areas: "top top top" "nav band drawer" "nav main drawer" "dock dock dock"; }
+  .withDrawer > aside { position: static; box-shadow: none; }
+}

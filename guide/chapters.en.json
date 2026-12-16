@@ -1,0 +1,54 @@
+{
+ "title": "Agent Factory on Kiro Crew: a usage guide",
+ "duration": 150,
+ "chapters": [
+  {
+   "id": "intro",
+   "title": "What it is",
+   "start": 0,
+   "end": 24.8
+  },
+  {
+   "id": "setup",
+   "title": "Set up",
+   "start": 24.8,
+   "end": 41.1
+  },
+  {
+   "id": "create",
+   "title": "Create a run",
+   "start": 41.1,
+   "end": 56.467
+  },
+  {
+   "id": "spec",
+   "title": "Approve the spec",
+   "start": 56.467,
+   "end": 69.067
+  },
+  {
+   "id": "watch",
+   "title": "Watch the team",
+   "start": 69.067,
+   "end": 104.233
+  },
+  {
+   "id": "control",
+   "title": "Stay in control",
+   "start": 104.233,
+   "end": 124.067
+  },
+  {
+   "id": "iterate",
+   "title": "Iterate",
+   "start": 124.067,
+   "end": 134.933
+  },
+  {
+   "id": "result",
+   "title": "The result",
+   "start": 134.933,
+   "end": 150
+  }
+ ]
+}

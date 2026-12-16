@@ -1,0 +1,335 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Agent Factory - static infrastructure: sealed sandbox VPC + Lambda network connector (MicroVM egress with nowhere to
+  go), MicroVM image build role and artifact bucket, RDS PostgreSQL (control DB + one team database per run), and the
+  CloudFront distribution that fronts the control plane on its EC2 host. The MicroVM image itself is versioned by the
+  control plane (factory/aws/microvm.py), not by this stack.
+
+Parameters:
+  ControlVpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC of the control-plane host (RDS lives here, reachable only from ControlSecurityGroupId)
+  ControlSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Subnets (>= 2 AZs) for the RDS subnet group
+  ControlSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: A security group already attached to the control-plane host; the only source allowed into RDS
+  OriginDomainName:
+    Type: String
+    Description: Public DNS name of the control-plane host (CloudFront origin)
+  OriginPort:
+    Type: Number
+    Default: 8100
+  OriginAuthSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Value of the X-AF-Origin-Auth header CloudFront adds; the control plane rejects requests without it
+  CloudFrontPrefixListId:
+    Type: String
+    Default: pl-82a045eb
+    Description: com.amazonaws.global.cloudfront.origin-facing in this region
+  DbInstanceClass:
+    Type: String
+    Default: db.t4g.medium
+  DbAllocatedStorage:
+    Type: Number
+    Default: 50
+  DbEngineVersion:
+    Type: String
+    Default: "18.6"
+  SealedVpcCidr:
+    Type: String
+    Default: 10.77.0.0/16
+
+Resources:
+  # ---------------------------------------------------------------- sealed sandbox network
+  # No internet gateway, no NAT, no endpoints, no peering, DNS resolution off: traffic a MicroVM sends out through the
+  # connector has no route anywhere and no resolver to ask. Enforced outside the VM, so root inside cannot undo it.
+  SealedVpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref SealedVpcCidr
+      EnableDnsSupport: false
+      EnableDnsHostnames: false
+      Tags:
+        - { Key: Name, Value: agent-factory-sealed }
+  SealedSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref SealedVpc
+      CidrBlock: !Select [0, !Cidr [!Ref SealedVpcCidr, 2, 12]]
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - { Key: Name, Value: agent-factory-sealed-a }
+  SealedSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref SealedVpc
+      CidrBlock: !Select [1, !Cidr [!Ref SealedVpcCidr, 2, 12]]
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - { Key: Name, Value: agent-factory-sealed-b }
+  SealedSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Agent Factory sandboxes - no ingress, no egress
+      VpcId: !Ref SealedVpc
+      # one rule to loopback replaces the implicit allow-all egress rule
+      SecurityGroupEgress:
+        - { IpProtocol: "-1", CidrIp: 127.0.0.1/32, Description: placeholder - nothing leaves }
+      Tags:
+        - { Key: Name, Value: agent-factory-sealed }
+  SealedFlowLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /agent-factory/sealed-vpc-flow
+      RetentionInDays: 14
+  SealedFlowLogRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: vpc-flow-logs.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: write-flow-logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogGroups, logs:DescribeLogStreams]
+                Resource: !GetAtt SealedFlowLogGroup.Arn
+  SealedFlowLog:
+    Type: AWS::EC2::FlowLog
+    Properties:
+      ResourceId: !Ref SealedVpc
+      ResourceType: VPC
+      TrafficType: REJECT
+      LogDestinationType: cloud-watch-logs
+      LogGroupName: !Ref SealedFlowLogGroup
+      DeliverLogsPermissionArn: !GetAtt SealedFlowLogRole.Arn
+      MaxAggregationInterval: 60
+
+  # Trust has no aws:SourceAccount condition: the connector service assumes this role without that context key and
+  # fails with "unable to assume the provided NetworkConnectorOperatorRole" when it is required (measured 2026-11-13).
+  ConnectorOperatorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: agent-factory-connector-operator
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: manage-connector-enis
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: CreateENI
+                Effect: Allow
+                Action: ec2:CreateNetworkInterface
+                Resource:
+                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*
+                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:subnet/${SealedSubnetA}
+                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:subnet/${SealedSubnetB}
+                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:security-group/${SealedSecurityGroup}
+              - Sid: TagENI
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource: !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*
+                Condition:
+                  StringEquals: { "ec2:ManagedResourceOperator": network-connectors.lambda.amazonaws.com }
+  # DependsOn Distribution only to let the operator role propagate: a connector created within seconds of its role
+  # fails the same way as a role it cannot assume (measured 2026-11-13: 0 s fails, 12 s works). CloudFront takes minutes.
+  SealedConnector:
+    Type: AWS::Lambda::NetworkConnector
+    DependsOn: Distribution
+    Properties:
+      Name: agent-factory-sealed
+      OperatorRole: !GetAtt ConnectorOperatorRole.Arn
+      Configuration:
+        VpcEgressConfiguration:
+          SubnetIds: [!Ref SealedSubnetA, !Ref SealedSubnetB]
+          SecurityGroupIds: [!Ref SealedSecurityGroup]
+          NetworkProtocol: IPv4
+          AssociatedComputeResourceTypes: [MicroVm]
+
+  # ---------------------------------------------------------------- MicroVM image build
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub agent-factory-${AWS::AccountId}-${AWS::Region}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-build-contexts
+            Prefix: microvm-images/
+            Status: Enabled
+            ExpirationInDays: 30
+  ImageBuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: agent-factory-microvm-build
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: read-context-write-build-logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub ${ArtifactBucket.Arn}/microvm-images/*
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda-microvms/*
+
+  # ---------------------------------------------------------------- database
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Agent Factory PostgreSQL
+      SubnetIds: !Ref ControlSubnetIds
+  DbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Agent Factory PostgreSQL - control plane only
+      VpcId: !Ref ControlVpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref ControlSecurityGroupId
+          Description: control-plane host
+      Tags:
+        - { Key: Name, Value: agent-factory-pg }
+  DbParameterGroup:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Description: Agent Factory PostgreSQL 18
+      Family: postgres18
+      Parameters:
+        rds.force_ssl: "1"
+        log_min_duration_statement: "2000"
+        idle_in_transaction_session_timeout: "60000"
+  # Created last: a rollback while the instance is still creating cannot take the final snapshot and leaves the
+  # stack in ROLLBACK_FAILED, so nothing that can fail runs after it starts.
+  Database:
+    Type: AWS::RDS::DBInstance
+    DependsOn: SealedConnector
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: agent-factory-pg
+      Engine: postgres
+      EngineVersion: !Ref DbEngineVersion
+      DBInstanceClass: !Ref DbInstanceClass
+      AllocatedStorage: !Ref DbAllocatedStorage
+      StorageType: gp3
+      StorageEncrypted: true
+      DBName: factory
+      MasterUsername: factory_admin
+      ManageMasterUserPassword: true
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      VPCSecurityGroups: [!Ref DbSecurityGroup]
+      DBParameterGroupName: !Ref DbParameterGroup
+      PubliclyAccessible: false
+      MultiAZ: false
+      BackupRetentionPeriod: 7
+      AutoMinorVersionUpgrade: true
+      CopyTagsToSnapshot: true
+
+  # ---------------------------------------------------------------- dashboard edge
+  OriginSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: agent-factory-cloudfront-origin
+      GroupDescription: Agent Factory control plane - reachable from CloudFront only
+      VpcId: !Ref ControlVpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: !Ref OriginPort
+          ToPort: !Ref OriginPort
+          SourcePrefixListId: !Ref CloudFrontPrefixListId
+          Description: CloudFront origin-facing
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: Agent Factory control room
+        Enabled: true
+        HttpVersion: http2and3
+        PriceClass: PriceClass_200
+        Origins:
+          - Id: control-plane
+            DomainName: !Ref OriginDomainName
+            CustomOriginConfig:
+              HTTPPort: !Ref OriginPort
+              OriginProtocolPolicy: http-only
+              OriginReadTimeout: 60
+              OriginKeepaliveTimeout: 60
+            OriginCustomHeaders:
+              - { HeaderName: X-AF-Origin-Auth, HeaderValue: !Ref OriginAuthSecret }
+        DefaultCacheBehavior:
+          TargetOriginId: control-plane
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # Managed-CachingDisabled
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3 # Managed-AllViewer
+        CacheBehaviors:
+          - PathPattern: /assets/*
+            TargetOriginId: control-plane
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            CachedMethods: [GET, HEAD]
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized (hashed file names)
+
+Outputs:
+  SealedConnectorArn:
+    Value: !GetAtt SealedConnector.Arn
+  SealedVpcId:
+    Value: !Ref SealedVpc
+  ArtifactBucketName:
+    Value: !Ref ArtifactBucket
+  ImageBuildRoleArn:
+    Value: !GetAtt ImageBuildRole.Arn
+  DbEndpoint:
+    Value: !GetAtt Database.Endpoint.Address
+  DbPort:
+    Value: !GetAtt Database.Endpoint.Port
+  DbMasterSecretArn:
+    Value: !GetAtt Database.MasterUserSecret.SecretArn
+  OriginSecurityGroupId:
+    Value: !Ref OriginSecurityGroup
+  DistributionDomainName:
+    Value: !GetAtt Distribution.DomainName
+  DistributionId:
+    Value: !Ref Distribution
+  FlowLogGroupName:
+    Value: !Ref SealedFlowLogGroup

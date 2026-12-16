@@ -1,0 +1,18 @@
+.page { min-height: 100vh; display: flex; flex-direction: column; }
+.top { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 20px; }
+.spacer { flex: 1; }
+.main { flex: 1; display: grid; place-items: center; padding: 24px 24px 12vh; }
+.card {
+  width: 420px; padding: 32px 32px 26px;
+  display: flex; flex-direction: column; gap: 16px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r);
+  border-top: 3px solid var(--accent);
+}
+:global([data-theme="light"]) .card { box-shadow: 4px 4px 0 var(--shadow); }
+.eyebrow { font: 11px var(--mono); letter-spacing: .16em; color: var(--accent); }
+.title { font-size: 26px; margin-top: -8px; }
+.sub { font: 14px/1.7 var(--serif); color: var(--ink-2); }
+.field { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.field input { height: 38px; font-family: var(--mono); letter-spacing: .08em; }
+.error { padding: 8px 10px; border: 1px solid var(--bad); border-radius: var(--r); color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); font-size: 13px; }
+.hint { font-size: 12px; color: var(--muted); line-height: 1.5; }

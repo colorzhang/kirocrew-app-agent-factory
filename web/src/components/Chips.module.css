@@ -1,0 +1,22 @@
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+  height: 22px; padding: 0 7px;
+  border: 1px solid var(--line); border-radius: 4px;
+  background: var(--surface-2); color: var(--ink-2);
+  font-size: 12px; line-height: 1; white-space: nowrap; vertical-align: middle;
+}
+.sm { height: 18px; padding: 0 5px; font-size: 11px; gap: 4px; }
+.clickable { cursor: pointer; transition: border-color .15s, color .15s; }
+.clickable:hover { border-color: var(--accent); color: var(--ink); }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.lead { color: var(--accent); font-weight: 600; }
+.title { overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-family: var(--sans); }
+.mark { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--faint); flex: none; }
+.pass { background: var(--ok); border-color: var(--ok); }
+.mr_merged { color: var(--ok); }
+.mr_rejected { color: var(--bad); }
+.mr_conflict { color: var(--warn); }
+.mr_testing { color: var(--accent-2); }
+.mr_queued { color: var(--blue); }
+.mr_spec_review { color: var(--violet); }
+.mr_superseded { color: var(--muted); text-decoration: line-through; }

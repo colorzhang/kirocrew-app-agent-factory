@@ -1,0 +1,19 @@
+.backdrop {
+  position: fixed; inset: 0; z-index: 900;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  animation: af-fade-in .15s ease-out;
+}
+.dialog {
+  width: min(460px, calc(100vw - 48px));
+  padding: 22px 24px 18px;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r);
+  box-shadow: 0 18px 60px color-mix(in srgb, var(--shadow) 80%, transparent);
+  display: flex; flex-direction: column; gap: 12px;
+}
+:global([data-theme="light"]) .dialog { box-shadow: 6px 6px 0 var(--shadow); }
+.title { font-size: 18px; }
+.body { color: var(--ink-2); font-size: 13.5px; line-height: 1.6; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.error { padding: 8px 10px; border: 1px solid var(--bad); border-radius: var(--r); color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); font-size: 12.5px; word-break: break-word; }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }

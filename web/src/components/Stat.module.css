@@ -1,0 +1,29 @@
+.stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.right { align-items: flex-end; text-align: right; }
+.label { font: 11px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.valueRow { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.value { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1.1; letter-spacing: -.01em; white-space: nowrap; }
+.suffix { font: 500 14px/1 var(--mono); color: var(--muted); white-space: nowrap; }
+.sub { font-size: 12.5px; color: var(--muted); min-width: 0; }
+.sm .value { font-size: 20px; }
+.md .value { font-size: 28px; }
+.lg .value { font-size: 40px; }
+.lg .suffix { font-size: 18px; }
+.xl .value { font-size: 56px; }
+.xl .suffix { font-size: 22px; }
+
+.tone_ink .value { color: var(--ink); }
+.tone_accent .value { color: var(--accent); }
+.tone_accent2 .value { color: var(--accent-2); }
+.tone_ok .value { color: var(--ok); }
+.tone_warn .value { color: var(--warn); }
+.tone_bad .value { color: var(--bad); }
+.tone_violet .value { color: var(--violet); }
+.tone_blue .value { color: var(--blue); }
+.tone_pink .value { color: var(--pink); }
+.tone_muted .value { color: var(--muted); }
+
+.delta { font: 500 12px/1 var(--mono); white-space: nowrap; }
+.good { color: var(--ok); }
+.poor { color: var(--bad); }
+.flat { color: var(--muted); }

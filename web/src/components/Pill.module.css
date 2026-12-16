@@ -1,0 +1,28 @@
+.pill {
+  --c: var(--muted);
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 22px; padding: 0 8px;
+  border-radius: 11px;
+  font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap;
+  color: var(--c);
+  vertical-align: middle;
+}
+.sm { height: 18px; padding: 0 6px; font-size: 11px; gap: 4px; }
+.outline { border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); background: color-mix(in srgb, var(--c) 10%, transparent); }
+.solid { background: var(--c); color: var(--on-accent); font-weight: 600; }
+.plain { padding: 0; height: auto; }
+
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.sm .dot { width: 6px; height: 6px; }
+.pulse { animation: af-pulse 1.6s ease-out infinite; }
+
+.tone_ink { --c: var(--ink-2); }
+.tone_muted { --c: var(--muted); }
+.tone_accent { --c: var(--accent); }
+.tone_accent2 { --c: var(--accent-2); }
+.tone_ok { --c: var(--ok); }
+.tone_warn { --c: var(--warn); }
+.tone_bad { --c: var(--bad); }
+.tone_violet { --c: var(--violet); }
+.tone_blue { --c: var(--blue); }
+.tone_pink { --c: var(--pink); }

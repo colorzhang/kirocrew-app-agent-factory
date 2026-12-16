@@ -1,0 +1,204 @@
+/* 迭代 — 一次运行的多轮（DASHBOARD.md §3.11） */
+
+.dim { color: var(--faint); }
+.okText { color: var(--ok); }
+.badText { color: var(--bad); }
+.warnText { color: var(--warn); }
+
+/* ---------------------------------------------------------------- 9.1 round rings */
+.ringsStage { position: relative; height: clamp(420px, 44vh, 640px); }
+
+.legend {
+  position: absolute; left: 14px; bottom: 12px; display: flex; flex-direction: column; gap: 5px;
+  font-size: 11.5px; color: var(--muted); pointer-events: none;
+}
+.legend li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.legend i { position: relative; flex: none; width: 12px; height: 9px; border-radius: 2px; }
+.lgGreen { background: var(--rc); }
+.lgPending, .lgReopened { border: 1px solid color-mix(in srgb, var(--rc) 55%, transparent); background: color-mix(in srgb, var(--rc) 9%, transparent); }
+.lgReopened::after { content: ''; position: absolute; left: 50%; top: -5px; width: 2px; height: 4px; margin-left: -1px; background: var(--ink); }
+.lgWorking { background: color-mix(in srgb, var(--rc) 50%, transparent); animation: af-blink 1.6s ease-in-out infinite; }
+
+/* 104px is the room the canvas keeps free beside the rings at the narrowest layout; wider stages leave more. */
+.keys { position: absolute; right: 10px; top: 10px; width: clamp(104px, 13%, 168px); max-height: calc(100% - 20px); overflow: auto; display: flex; flex-direction: column; gap: 3px; }
+.key {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 6px; row-gap: 4px;
+  width: 100%; padding: 4px 6px 5px; border: 1px solid transparent; border-radius: 4px; text-align: left;
+  transition: background .15s, border-color .15s;
+}
+.key:hover { background: var(--surface-2); }
+.keyOn { background: var(--surface-2); border-color: var(--line-2); }
+.keyNum { font: 600 12px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); text-align: right; white-space: nowrap; }
+.keyNum small { font-size: 11px; font-weight: 500; color: var(--muted); }
+.keyBar { grid-column: 1 / -1; }
+
+.tip { display: flex; flex-direction: column; gap: 3px; min-width: 180px; max-width: 320px; }
+.tipHead { display: flex; align-items: center; gap: 6px; }
+.tipHead b { font-size: 13px; }
+.tipTitle { color: var(--ink); overflow-wrap: anywhere; }
+.tipMeta { display: flex; flex-wrap: wrap; column-gap: 10px; font-size: 12px; color: var(--muted); }
+.tipMuted { font-size: 12px; color: var(--muted); }
+.tipGreen { font-size: 12px; color: var(--ok); }
+.tipMono { font: 12px/1.4 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap; }
+.tipHint { font-size: 11.5px; color: var(--faint); }
+
+/* ---------------------------------------------------------------- 9.2 selected round */
+/* The cell takes its height from the hero next to it; the card fills the cell and scrolls inside when it must. */
+.sideCell { grid-column: span 5; align-self: stretch; position: relative; min-width: 0; min-height: 420px; }
+.sideCard { position: absolute; inset: 0; }
+.sideBody { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow: hidden; padding-bottom: 12px; }
+
+.pager { display: flex; align-items: center; gap: 4px; }
+.pager > span { margin-right: 4px; white-space: nowrap; }
+.pagerBtn {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+  border: 1px solid var(--line-2); border-radius: 4px; background: var(--surface-2); color: var(--ink-2);
+  transition: border-color .15s, color .15s;
+}
+.pagerBtn:hover:not(:disabled) { border-color: var(--muted); color: var(--ink); }
+.pagerBtn:disabled { opacity: .4; }
+
+.selHead { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.selName { font: 700 15px/1.2 var(--serif); white-space: nowrap; }
+.selCurrent { font: 10.5px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+.selSent { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+.quote {
+  flex: 0 1 auto; min-height: 44px; max-height: 132px; overflow: auto;
+  border-left: 3px solid var(--accent); padding: 2px 4px 2px 12px;
+  font: 14.5px/1.6 var(--serif); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+.steps { flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.step { --tone: var(--muted); position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding-top: 2px; text-align: center; }
+.step::before { content: ''; position: absolute; top: 6px; left: -50%; width: 100%; height: 2px; background: var(--line-2); }
+.step:first-child::before { display: none; }
+.step_done::before, .step_active::before { background: color-mix(in srgb, var(--tone) 60%, var(--line-2)); }
+.stepDot { position: relative; z-index: 1; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line-2); background: var(--surface); color: var(--tone); }
+.step_done .stepDot { border-color: var(--tone); background: var(--tone); }
+.step_active .stepDot { border-color: var(--tone); background: color-mix(in srgb, var(--tone) 35%, var(--surface)); }
+.stepPulse { animation: af-pulse 1.6s ease-out infinite; }
+.stepLabel { max-width: 100%; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step_done .stepLabel { color: var(--ink-2); }
+.step_active .stepLabel { color: var(--tone); }
+.stepTime { font: 10.5px/1.2 var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); white-space: nowrap; }
+.step_done .stepTime, .step_active .stepTime { color: var(--muted); }
+
+.stats {
+  flex: 1 1 auto; min-height: 96px; overflow: auto; padding-right: 2px;
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px 12px; align-content: start;
+}
+.tile { grid-column: span 2; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tileHalf { grid-column: span 3; gap: 4px; }
+.tileWide { grid-column: 1 / -1; gap: 5px; }
+.tileLabel { font: 10.5px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tileValue { font: 600 14.5px/1.25 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tileValue small { font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.doneRow { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.doneValue { font: 600 24px/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.01em; color: var(--ink); white-space: nowrap; }
+.doneValue small { font-size: 14px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.donePct { font: 500 12.5px/1 var(--mono); color: var(--muted); }
+.doneMarks { margin-left: auto; align-self: center; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+
+.sideFoot { flex: none; display: flex; align-items: center; min-height: 32px; }
+.notYet { font-size: 12.5px; color: var(--muted); }
+
+/* ---------------------------------------------------------------- 9.3 / 9.4 charts */
+.chartCard { align-self: stretch; }
+.chartBody { flex: 1; }
+.chartLegend { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; font-size: 12px; color: var(--ink-2); }
+.chartLegend > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.chartLegend i { flex: none; display: inline-block; width: 12px; height: 9px; border-radius: 2px; }
+.chartLegend .lgLineScope { width: 14px; height: 2px; border-radius: 0; background: var(--ink-2); }
+.chartLegend .lgLinePassed { width: 14px; height: 2px; border-radius: 0; background: var(--accent); }
+.lgGap { background: color-mix(in srgb, var(--muted) 24%, transparent); }
+.lgSpec { background: color-mix(in srgb, var(--violet) 40%, transparent); box-shadow: inset 0 0 0 1px var(--violet); }
+/* "the round's own color": a swatch striped with the first three identity colors */
+.lgDev { background: linear-gradient(90deg, var(--accent) 0 34%, var(--accent-2) 34% 67%, var(--ok) 67%); }
+.chartLegend .lgDone { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+.lgWait {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 60%, transparent) 0 2px, color-mix(in srgb, var(--accent) 14%, transparent) 2px 5px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.lgIdle { border: 1px dashed var(--line-2); }
+
+/* ---------------------------------------------------------------- 9.5 comparison table */
+.table th, .table td { white-space: nowrap; }
+.table thead th { position: static; }
+.table .groupRow th { padding-top: 8px; padding-bottom: 0; box-shadow: none; font-size: 10px; color: var(--faint); }
+.table .groupStart { border-left: 1px solid var(--line); }
+.instrHead { width: 100%; }
+.instrHead span { display: inline-block; min-width: 200px; }
+.doneCell { display: inline-flex; align-items: center; gap: 8px; }
+.miniBar { flex: none; width: 56px; }
+.table tfoot td { border-bottom: 0; border-top: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink); font-weight: 600; }
+.table tfoot td:first-child { border-bottom-left-radius: var(--r); }
+.table tfoot td:last-child { border-bottom-right-radius: var(--r); }
+
+/* ---------------------------------------------------------------- 9.6 wall-clock timeline */
+.wall { --label-w: 108px; position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 6px; padding-bottom: 18px; }
+.wallRow { --rc: var(--muted); display: grid; grid-template-columns: var(--label-w) minmax(0, 1fr); align-items: center; }
+.wallLabel { display: flex; align-items: center; gap: 8px; min-width: 0; height: 26px; padding-right: 10px; text-align: left; }
+.wallSpan { font: 11px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+button.wallLabel:hover .wallSpan { color: var(--ink); }
+.wallAxis { position: relative; height: 18px; border-bottom: 1px solid var(--line-2); }
+.wallTick { position: absolute; top: 0; transform: translateX(-50%); font: 10.5px/1.3 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.wallTickStart { transform: none; }
+.wallTickEnd { transform: translateX(-100%); }
+.wallTrack { position: relative; height: 26px; border-radius: 3px; background: color-mix(in srgb, var(--surface-2) 70%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+.wallRowOn .wallTrack { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rc) 60%, var(--line)); }
+.seg {
+  position: absolute; top: 3px; bottom: 3px; z-index: 1; min-width: 2px; border-radius: 2px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  font: 600 10.5px/1 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink);
+}
+.seg_spec { background: color-mix(in srgb, var(--violet) 40%, var(--surface)); box-shadow: inset 0 0 0 1px var(--violet); }
+.seg_wait {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 55%, var(--surface)) 0 3px, color-mix(in srgb, var(--accent) 14%, var(--surface)) 3px 7px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.seg_team { background: var(--rc); color: var(--on-accent); }
+/* still going: a blinking edge where the segment meets "now" */
+.segOpen::after { content: ''; position: absolute; top: 0; bottom: 0; right: 0; width: 3px; background: var(--ink); animation: af-blink 1.6s ease-in-out infinite; }
+
+.wallOverlay { position: absolute; left: var(--label-w); right: 0; top: 0; bottom: 0; pointer-events: none; }
+.wallGrid { position: absolute; top: 18px; bottom: 18px; width: 1px; background: color-mix(in srgb, var(--line) 70%, transparent); }
+.wallIdle { position: absolute; top: 24px; bottom: 0; display: flex; align-items: flex-end; justify-content: center; }
+.wallIdle span { font: 10.5px/1.4 var(--mono); color: var(--faint); white-space: nowrap; }
+/* a squeezed idle stretch: the axis is broken here */
+.wallIdleCut::before {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; bottom: 18px;
+  background: repeating-linear-gradient(90deg, transparent 0 3px, color-mix(in srgb, var(--line-2) 50%, transparent) 3px 4px);
+  border-left: 1px dashed var(--line-2); border-right: 1px dashed var(--line-2);
+}
+.wallCursor { position: absolute; top: 14px; bottom: 18px; z-index: 2; width: 2px; margin-left: -1px; background: var(--accent-2); }
+
+/* ---------------------------------------------------------------- 9.7 instruction log */
+.thread { display: flex; flex-direction: column; gap: 12px; }
+.turn { --rc: var(--muted); display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); align-items: start; }
+.say {
+  min-width: 0; padding: 10px 14px 12px; border-radius: var(--r);
+  background: var(--surface-2); border: 1px solid var(--line); border-left: 3px solid var(--rc);
+}
+.reply {
+  margin-top: 18px; display: flex; flex-direction: column; gap: 6px;
+  background: color-mix(in srgb, var(--rc) 6%, var(--surface)); border-left: 1px solid var(--line); border-right: 3px solid var(--rc);
+}
+.turnOn .say { border-top-color: color-mix(in srgb, var(--rc) 45%, var(--line)); border-bottom-color: color-mix(in srgb, var(--rc) 45%, var(--line)); }
+.sayHead { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 4px; font-size: 11.5px; color: var(--muted); }
+.reply .sayHead { margin-bottom: 0; }
+.sayWho { font: 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--rc); }
+.sayText { max-height: 220px; overflow: auto; font: 14.5px/1.65 var(--serif); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.replyText { font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
+.replyDone { margin-left: auto; font: 600 12.5px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+.node { position: relative; align-self: stretch; display: flex; justify-content: center; padding-top: 8px; }
+/* the thread: a vertical line through the round marks (bridging the gap to the next turn) and a rung to both bubbles */
+.node::before { content: ''; position: absolute; left: 50%; top: 0; bottom: -12px; width: 1px; background: var(--line-2); }
+.node::after { content: ''; position: absolute; left: 0; right: 0; top: 20px; height: 1px; background: var(--line-2); }
+.nodeBtn { position: relative; z-index: 1; height: 24px; border-radius: 12px; background: var(--surface); }
+.composer {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 14px 16px;
+  border: 1px dashed var(--line-2); border-radius: var(--r); font-size: 13.5px; color: var(--muted);
+}
+.composerOn { border-color: color-mix(in srgb, var(--accent) 60%, var(--line-2)); background: color-mix(in srgb, var(--accent) 5%, transparent); color: var(--ink-2); }
+.composerText { flex: 1; min-width: 0; }

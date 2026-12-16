@@ -1,0 +1,17 @@
+.drawer {
+  grid-area: drawer;
+  width: 480px; min-width: 0;
+  display: flex; flex-direction: column;
+  background: var(--surface); border-left: 1px solid var(--line-2);
+  box-shadow: -14px 0 40px color-mix(in srgb, var(--shadow) 55%, transparent);
+  animation: slide-in .32s cubic-bezier(.2,.8,.2,1);
+  z-index: 30;
+}
+:global([data-theme="light"]) .drawer { box-shadow: -4px 0 0 var(--shadow); }
+@keyframes slide-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.head { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); flex: none; }
+.kind { font: 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.id { font: 600 15px var(--mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.close { margin-left: auto; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r); color: var(--muted); }
+.close:hover { background: var(--surface-2); color: var(--ink); }
+.body { flex: 1; min-height: 0; overflow-y: auto; }

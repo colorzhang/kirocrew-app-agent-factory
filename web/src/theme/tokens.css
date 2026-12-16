@@ -1,0 +1,25 @@
+/* Design tokens — exactly DASHBOARD.md §1.1. Components use only these variables. */
+:root, [data-theme="dark"] {
+  --bg:#0f1115; --bg-2:#14171d; --surface:#181c23; --surface-2:#1f242d; --line:#2a303b; --line-2:#3a4250;
+  --ink:#ece8df; --ink-2:#c9c4b8; --muted:#8e897e; --faint:#5d6068;
+  --accent:#ff8a4c; --accent-2:#4dc4d8; --ok:#69db7c; --warn:#ffa94d; --bad:#ff6b6b; --violet:#b197fc; --blue:#74a9ff; --pink:#f783ac;
+  --on-accent:#14110e; --grid:rgba(236,232,223,.035); --shadow:#07080a;
+  /* agent activity, identical everywhere */
+  --act-think:#b197fc; --act-edit:#ff8a4c; --act-shell:#ffd166; --act-build:#4dc4d8; --act-git:#69db7c; --act-sql:#74a9ff;
+  --act-idle:#7b776f; --act-wait:#565b66; --act-blocked:#ff6b6b; --act-handoff:#f783ac; --act-off:#353a44;
+  /* database traffic: writes red, reads green */
+  --db-write:#ff6b6b; --db-read:#69db7c;
+  --sans:system-ui,-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  --serif:ui-serif,"Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,"Noto Sans Mono CJK SC",monospace;
+  --r:6px; --gap:16px;
+}
+[data-theme="light"] {
+  --bg:#f5f2ea; --bg-2:#efebe0; --surface:#fffdf8; --surface-2:#f7f3ea; --line:#d6cfbf; --line-2:#bfb7a4;
+  --ink:#1c1b1a; --ink-2:#3a3835; --muted:#6b665e; --faint:#a39d90;
+  --accent:#d9480f; --accent-2:#0b7285; --ok:#2b8a3e; --warn:#e67700; --bad:#c92a2a; --violet:#6741d9; --blue:#1c6fd1; --pink:#c2255c;
+  --on-accent:#fff; --grid:rgba(28,27,26,.05); --shadow:#d6cfbf;
+  --act-think:#6741d9; --act-edit:#d9480f; --act-shell:#e0a100; --act-build:#0b7285; --act-git:#2b8a3e; --act-sql:#1c6fd1;
+  --act-idle:#8f8a80; --act-wait:#b3ad9f; --act-blocked:#c92a2a; --act-handoff:#c2255c; --act-off:#cdc6b6;
+  --db-write:#c92a2a; --db-read:#2b8a3e;
+}

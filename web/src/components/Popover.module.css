@@ -1,0 +1,20 @@
+.root { position: relative; display: inline-flex; }
+.panel {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 200;
+  min-width: 200px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r);
+  box-shadow: 0 12px 36px color-mix(in srgb, var(--shadow) 75%, transparent);
+  animation: af-fade-in .12s ease-out;
+}
+:global([data-theme="light"]) .panel { box-shadow: 4px 4px 0 var(--shadow); }
+.right { left: auto; right: 0; }
+.item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 4px; font-size: 13px; color: var(--ink-2); text-align: left; white-space: nowrap; }
+.item:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
+.item:disabled { opacity: .4; }
+.danger { color: var(--bad); }
+.danger:hover:not(:disabled) { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.icon { display: inline-flex; color: var(--muted); }
+.danger .icon { color: inherit; }
+.itemLabel { flex: 1; }
+.hint { font: 11px var(--mono); color: var(--muted); }
+.sep { margin: 4px 0; }

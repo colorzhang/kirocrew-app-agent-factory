@@ -1,0 +1,15 @@
+.rail { grid-area: nav; display: flex; flex-direction: column; width: 72px; padding: 8px 0; background: var(--bg-2); border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: none; }
+.link {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 10px 2px 9px; color: var(--muted); font-size: 12px; line-height: 1.2; text-align: center;
+  border-left: 2px solid transparent; border-right: 2px solid transparent;
+  transition: color .15s, background .15s;
+}
+.link:hover { color: var(--ink); text-decoration: none; background: var(--surface); }
+.active { color: var(--accent); border-left-color: var(--accent); background: var(--surface); }
+.active:hover { color: var(--accent); }
+.num { position: absolute; top: 5px; left: 6px; font: 9px var(--mono); color: var(--faint); letter-spacing: .04em; }
+.active .num { color: var(--accent); }
+.label { white-space: nowrap; }
+.badge { position: absolute; top: 5px; right: 8px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--bad); color: var(--on-accent); font: 700 10px/16px var(--mono); animation: af-blink 1.1s ease-in-out infinite; }
+.spacer { flex: 1; }

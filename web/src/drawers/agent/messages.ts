@@ -1,0 +1,86 @@
+import { registerMessages } from '../../i18n';
+
+registerMessages('agentDrawer', {
+  zh: {
+    missing: '这次运行里没有 agent {id}', missingHint: '它可能还没启动，或者链接里的 id 写错了。',
+    replay: '回放 {t}', replayHint: '活动与位置显示的是回放时刻；其余数字是当前累计值。',
+    collapse: '收起详情', expand: '展开详情',
+    head: {
+      focus: '验收项', noFocus: '未知', branch: '分支', noBranch: '尚未建分支', vm: '会话', context: '上下文', sessionNo: '会话序号',
+      sessionValue: '第 {n} 个 · {turns} 轮', opened: '已打开 {n} 个',
+      openSession: '打开会话', openSessionHint: '在 Kiro Crew 里打开这个 agent 的会话（{key}）',
+      openSessionUnframed: '会话 {key} 只能从 Kiro Crew 的 Agent Factory 页面里打开：这个标签页不在那个页面里',
+      contextValue: '{used} / {limit}', contextHint: '模型的上下文窗口：{limit} token',
+      source: { lens: '观察者解读', heuristic: '启发式推断' }, since: '已持续 {d}', detailNone: '没有正在执行的命令',
+    },
+    num: {
+      tools: '工具调用', llm: '模型调用', tokensIn: '输入含缓存', tokensOut: '输出', cost: '成本', credits: 'Credits', sql: 'SQL 读/写', pushes: '推送',
+      mrs: 'MR 合入/提', flags: '标记',
+      tokensInHint: '输入 {in} + 缓存读 {cr} + 缓存写 {cw}',
+      creditsHint: 'Kiro Crew 按 credits 计量、不计 token：成本 = credits × 配置的单价',
+    },
+    tabs: { chat: '对话', activity: '活动', mrs: '合并请求' },
+    chat: {
+      loading: '正在加载对话…', loadFailed: '对话加载失败', older: '加载更早的对话…', start: '对话开头',
+      emptySim: '模拟运行没有对话记录', emptySimHint: '这是开发用的合成数据：没有真实的模型调用，所以没有可回看的对话。头部、数字和活动仍来自同一套账本。',
+      empty: '还没有对话', emptyHint: '这个 agent 的第一次模型调用完成后，对话会出现在这里并实时追加。',
+      session: '会话 #{n}', sessionReset: '接着上一个会话继续',
+      harness: 'harness', thinking: '思考', result: '结果', results: '{n} 个工具结果', exit: 'exit {code}', error: '出错', ok: '完成', running: '执行中…',
+      notice: '通知', tokens: '入 {in}（缓存 {cache}）· 出 {out}', stop: '停止原因 {reason}', latency: '耗时 {d}', monitor: '监控',
+      newItems: '{n} 条新消息 ↓', live: '实时追加中', liveOff: '运行已结束，不再追加', streamLost: '实时流断开，重连中…',
+      edit: { view: '查看', create: '新建', str_replace: '替换', insert: '插入', undo_edit: '撤销', lines: '第 {a}–{b} 行', atLine: '第 {n} 行后' },
+      caption: '对话取自账本里的 messages（按会话、序号），工具结果超长时被服务端截断；监控裁决来自实时监控。',
+    },
+    activity: {
+      band: '活动色带', focusLane: '位置', noTimeline: '时间轴里还没有这个 agent', noTimelineHint: '时间轴每分钟采样一次；运行开始一分钟后这里会出现它的活动色带。',
+      share: '时间分布', minutes: '{n} 分钟', minutesUnit: '分钟', features: '做过的验收项', noFeatures: '时间轴里没有记录到它的位置',
+      clickHint: '点击色带跳到那一刻', at: '{t}',
+      caption: '色带来自时间轴（每分钟一个采样，记录采样瞬间的活动与位置）。',
+    },
+    mrs: {
+      empty: '这个 agent 还没有提过合并请求', emptyHint: '它推送分支并提出合并请求后会出现在这里。', files: '{n} 个文件', greened: '转绿',
+      caption: '来自运行状态里的合并请求列表；点击一行查看详情。',
+    },
+  },
+  en: {
+    missing: 'No agent {id} in this run', missingHint: 'It may not have started yet, or the id in the link is wrong.',
+    replay: 'Replay {t}', replayHint: 'Activity and position show the replayed moment; the other numbers are current totals.',
+    collapse: 'Collapse details', expand: 'Expand details',
+    head: {
+      focus: 'Feature', noFocus: 'Unknown', branch: 'Branch', noBranch: 'No branch yet', vm: 'Session', context: 'Context', sessionNo: 'Session no.',
+      sessionValue: '#{n} · {turns} turns', opened: '{n} opened',
+      openSession: 'Open session', openSessionHint: 'Open this agent’s session in Kiro Crew ({key})',
+      openSessionUnframed: 'Session {key} opens from the Agent Factory page in Kiro Crew only: this tab is not on that page',
+      contextValue: '{used} / {limit}', contextHint: 'The model’s context window: {limit} tokens',
+      source: { lens: 'observer reading', heuristic: 'heuristic' }, since: 'for {d}', detailNone: 'No command in flight',
+    },
+    num: {
+      tools: 'Tool calls', llm: 'Model calls', tokensIn: 'In + cache', tokensOut: 'Out', cost: 'Cost', credits: 'Credits', sql: 'SQL r/w', pushes: 'Pushes',
+      mrs: 'MRs mrgd/all', flags: 'Flags',
+      tokensInHint: 'input {in} + cache read {cr} + cache write {cw}',
+      creditsHint: 'Kiro Crew meters credits, not tokens: cost = credits × the configured rate',
+    },
+    tabs: { chat: 'Transcript', activity: 'Activity', mrs: 'Merge requests' },
+    chat: {
+      loading: 'Loading transcript…', loadFailed: 'Failed to load the transcript', older: 'Loading earlier turns…', start: 'Start of transcript',
+      emptySim: 'Simulated runs have no transcript', emptySimHint: 'This is synthetic development data: no real model calls were made, so there is nothing to read back. Header, numbers and activity still come from the same ledger.',
+      empty: 'No transcript yet', emptyHint: 'Turns appear here, live, once this agent finishes its first model call.',
+      session: 'Session #{n}', sessionReset: 'continuing from the previous session',
+      harness: 'harness', thinking: 'Thinking', result: 'Result', results: '{n} tool results', exit: 'exit {code}', error: 'error', ok: 'done', running: 'running…',
+      notice: 'Notice', tokens: 'in {in} (cache {cache}) · out {out}', stop: 'stop: {reason}', latency: '{d}', monitor: 'Monitor',
+      newItems: '{n} new ↓', live: 'Live', liveOff: 'Run ended — no more turns', streamLost: 'Stream dropped, reconnecting…',
+      edit: { view: 'view', create: 'create', str_replace: 'replace', insert: 'insert', undo_edit: 'undo', lines: 'lines {a}–{b}', atLine: 'after line {n}' },
+      caption: 'Turns come from the ledger\'s messages (by session and sequence); long tool results are truncated by the server; verdicts come from the real-time monitor.',
+    },
+    activity: {
+      band: 'Activity band', focusLane: 'Position', noTimeline: 'This agent is not in the timeline yet', noTimelineHint: 'The timeline samples once a minute; its band appears a minute into the run.',
+      share: 'Time split', minutes: '{n} min', minutesUnit: 'minutes', features: 'Features it worked on', noFeatures: 'The timeline recorded no position for it',
+      clickHint: 'Click the band to jump to that moment', at: '{t}',
+      caption: 'The band comes from the timeline (one sample a minute: activity and position at that instant).',
+    },
+    mrs: {
+      empty: 'This agent has not opened a merge request', emptyHint: 'They appear here once it pushes a branch and opens one.', files: '{n} files', greened: 'turned green',
+      caption: 'From the run state\'s merge-request list; click a row for details.',
+    },
+  },
+});

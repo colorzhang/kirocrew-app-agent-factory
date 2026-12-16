@@ -1,0 +1,12 @@
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); white-space: nowrap; }
+.brand:hover { text-decoration: none; }
+.mark { width: 18px; height: 18px; border: 2px solid var(--accent); display: grid; place-items: center; flex: none; }
+.mark i { width: 6px; height: 6px; background: var(--accent); }
+.word { font: 700 13px/1 var(--mono); letter-spacing: .16em; }
+.sub { font: 12.5px var(--serif); color: var(--muted); padding-left: 10px; border-left: 1px solid var(--line-2); }
+.toggle { display: inline-flex; align-items: center; justify-content: center; height: 30px; border: 1px solid var(--line); border-radius: var(--r); color: var(--muted); transition: border-color .15s, color .15s; }
+.toggle:hover { border-color: var(--line-2); color: var(--ink); }
+.lang { gap: 4px; padding: 0 9px; font: 12px var(--mono); }
+.slash { color: var(--faint); }
+.on { color: var(--accent); font-weight: 700; }
+.iconBtn { width: 30px; }

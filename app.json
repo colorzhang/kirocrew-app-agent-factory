@@ -1,0 +1,328 @@
+{
+  "name": "agent-factory",
+  "version": "0.3.0",
+  "displayName": "Agent Factory",
+  "description": "An AI software factory that runs in your crew: from a one-line brief a planner writes the spec and black-box acceptance tests, an adversarial reviewer checks them, and one lead plus N helper agents, each in a Kiro Crew session of its own, build the product until every test passes on main. The factory's control-room dashboard is this app's page, and the Agent Factory Operator agent runs the factory for you from chat.",
+  "author": "zhwenju",
+  "tags": ["agents", "multi-agent", "software-factory", "dashboard", "aws"],
+  "highlights": [
+    "The factory's control-room dashboard as a Kiro Crew page: topology, swarm, coordination, code, sessions, safety, economics, spec and rounds, live or replayed",
+    "A brief becomes a spec, acceptance tests and a product: planner, adversarial spec review, then one lead and N helpers that only Git and a shared DuckDB database connect",
+    "Every agent is a session of your Kiro Crew with a workspace of its own, in the sidebar for you to open; a merge job and a grader are the only way onto main",
+    "Three lines of defence: a real-time monitor every tool call has to pass before it runs, an offline monitor and an observer of the team's own tables",
+    "The Agent Factory Operator agent starts runs, reads their state, approves specs, relays your messages to the lead and sends the next round, and asks you before anything that spends money",
+    "Demo mode plays simulated multi-round runs for free; factory mode runs real teams in your Kiro Crew: Kiro credits for the agents, Amazon Bedrock for the monitors and the spec review",
+    "Runs, events and conversations stay on your machine, in DuckDB files in the app's data directory — no database to install or start; the dashboard is signed in through Kiro Crew, with no password"
+  ],
+  "useCases": [
+    "When you want to see the factory without spending anything, open the Agent Factory page in demo mode and start a simulated run from its runs list",
+    "When you have a product idea, ask the Agent Factory Operator to start a run from your brief, then read the spec and its review findings with it before you let the team start",
+    "When a run is going, ask the Agent Factory Operator what the lead is doing, why a merge request was refused or what waits for you, and pass your answer on to the lead",
+    "When a run has finished, tell the Agent Factory Operator what the next round should add or change, and watch the round on the dashboard"
+  ],
+  "configuration": [
+    "Demo mode needs no configuration: the control plane keeps everything in DuckDB files in the app's data directory",
+    "For real runs: kirocrew app config agent-factory set mode factory, with AWS credentials for Amazon Bedrock (aws_profile and region, or an env_file); then disable and enable the app and approve its permission to open and drive its own sessions",
+    "The agents of a real run work on this machine as you, with a network and without a sandbox: the factory's monitor checks every tool call before it runs, and what it lets through is real"
+  ],
+  "platform": {
+    "os": ["macos", "linux"]
+  },
+  "iconPath": "assets/icon.png",
+  "agents": [
+    "agents/operator.json",
+    "agents/worker.json"
+  ],
+  "skills": [
+    "skills/agent-factory"
+  ],
+  "permissions": {
+    "api": [
+      "/apps/agent-factory/api",
+      "=/api/chat",
+      "/api/chat/slots",
+      "=/api/chat/mode",
+      "=/api/usage/turns",
+      "=/api/models"
+    ],
+    "sessionApproval": true,
+    "network": true
+  },
+  "dependencies": {
+    "commands": ["git", "bash", "curl"],
+    "optionalCommands": ["aws"]
+  },
+  "backend": {
+    "entryPoint": "factory/kirocrew/launch.py",
+    "type": "python",
+    "port": "auto",
+    "healthCheck": "/api/health",
+    "webOrigin": true,
+    "signedPrincipal": true
+  },
+  "ui": {
+    "entry": "dist/index.mjs",
+    "pages": [
+      {
+        "route": "/apps/agent-factory",
+        "label": "Agent Factory",
+        "iconUrl": "icon.svg"
+      }
+    ],
+    "loading": {
+      "layout": "page"
+    }
+  },
+  "setup": {
+    "configSchema": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["demo", "factory"],
+          "default": "demo",
+          "description": "demo: the dashboard and simulated runs; nothing is spent. factory: real runs too. Their agents are sessions of this Kiro Crew, paid for in Kiro credits; the monitors, the observer and the spec review call Claude on Amazon Bedrock, which needs AWS credentials. Restart the app (disable, enable) after changing it."
+        },
+        "env_file": {
+          "type": "string",
+          "description": "Factory mode: a shell file exporting AF_* settings (AF_REGION, AF_GITHUB_OWNER, ...). The default is set-env-factory.sh in the app folder, when there is one. It may also export AWS_PROFILE and PATH."
+        },
+        "aws_profile": {
+          "type": "string",
+          "description": "Factory mode: the AWS profile the control plane calls Amazon Bedrock with, and reads the GitHub token in SSM with."
+        },
+        "region": {
+          "type": "string",
+          "description": "Factory mode: the AWS region Amazon Bedrock is called in (default: the env file's AF_REGION, else us-west-2)."
+        },
+        "credit_usd": {
+          "type": "number",
+          "default": 0.04,
+          "description": "What one Kiro credit counts as in a run's budget, in US dollars: the agents' turns are metered in credits, the budget is in dollars."
+        }
+      }
+    }
+  },
+  "agentTools": {
+    "route": "agent-tools",
+    "tools": [
+      {
+        "name": "agent_factory_list_runs",
+        "title": "List Agent Factory runs",
+        "description": "List the Agent Factory's runs, newest first: id, name, kind (real, or simulation for synthetic demo data), status, current round, acceptance features passed/total, model cost so far, run time and brief. Also says whether this factory is in demo mode (simulations only) or factory mode (real runs, with agents in Kiro Crew sessions). Start here to find a run id.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "How many runs to show (default 10)"},
+            "active_only": {"type": "boolean", "description": "Only runs that have not ended"}
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "agent_factory_run_status",
+        "title": "Read one run's state",
+        "description": "One run in detail, as the dashboard sees it now: status and why, the current round and its progress, budget and time limits, cost, each agent's status, activity and focus, merge request and gate counters, the latest adversarial spec review, failing features, recent key moments, and everything that waits for a person (a spec awaiting approval, blocked tool calls, open disputes, open monitor findings), with the next steps that fit. Read it before you act on a run, and again after.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "run_id": {"type": "string", "maxLength": 80, "description": "The run's id, from agent_factory_list_runs"}
+          },
+          "required": ["run_id"],
+          "additionalProperties": false
+        },
+        "maxResultChars": 40000
+      },
+      {
+        "name": "agent_factory_spec",
+        "title": "Read a run's spec",
+        "description": "The run's spec as it landed on main: SPEC.md (cut at max_chars) and the acceptance checklist (feature id, title, the round that added it, passing or not). Read it with the person before a spec is approved, and before writing the next round's instruction.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "run_id": {"type": "string", "maxLength": 80},
+            "max_chars": {"type": "integer", "minimum": 1000, "maximum": 50000, "description": "Longest SPEC.md to return (default 20000)"}
+          },
+          "required": ["run_id"],
+          "additionalProperties": false
+        },
+        "maxResultChars": 60000
+      },
+      {
+        "name": "agent_factory_transcript",
+        "title": "Read an agent's latest messages",
+        "description": "The latest messages of one agent in a run, oldest first: what it said, the tools it called and a short view of their results. Agents are 'planner' (writes the spec), 'lead', and helpers 'h01', 'h02', ... (agent_factory_run_status lists them). Use it to answer what an agent is doing or why it is stuck. Simulated runs have no transcripts.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "run_id": {"type": "string", "maxLength": 80},
+            "agent_id": {"type": "string", "maxLength": 16},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 30, "description": "How many messages (default 8)"}
+          },
+          "required": ["run_id", "agent_id"],
+          "additionalProperties": false
+        },
+        "maxResultChars": 40000
+      },
+      {
+        "name": "agent_factory_events",
+        "title": "Read a run's recent events",
+        "description": "A run's latest raw events, oldest first, optionally of some types or of one agent. Useful types: moment (key moments), mr.opened, mr.status (merge requests and why one was refused), gate.finished (test gates: passed, regressions), feature.status, monitor.block, monitor.finding, notice (what the factory told an agent), spec.review, run.state. For diagnosis when agent_factory_run_status is not enough.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "run_id": {"type": "string", "maxLength": 80},
+            "types": {"type": "array", "items": {"type": "string", "maxLength": 32}, "maxItems": 12},
+            "agent_id": {"type": "string", "maxLength": 16},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "How many events (default 30)"}
+          },
+          "required": ["run_id"],
+          "additionalProperties": false
+        },
+        "maxResultChars": 40000
+      },
+      {
+        "name": "agent_factory_system",
+        "title": "Check the factory's health",
+        "description": "The factory's own state: whether it can open Kiro Crew sessions for agents (and why not, when it cannot), the models the gateway offers them, what a Kiro credit counts as in dollars, the database, GitHub publishing (whether a token is there, the owner), and what stands around an agent's session and what does not.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}
+      },
+      {
+        "name": "agent_factory_create_run",
+        "title": "Start a real factory run",
+        "description": "Start a REAL run (factory mode only). A planner turns the brief into SPEC.md, an acceptance checklist and black-box tests; an adversarial reviewer checks them; then one lead and team_size helpers, each in a Kiro Crew session of its own, build the product until every acceptance test passes on main. It spends real money — Kiro credits for the agents, Amazon Bedrock for the monitors and the spec review — roughly a few dollars to a few hundred depending on scope and team, and the agents work on the person's machine as the person, without a sandbox: confirm the brief, team size, budget and hours with the person first. Unless auto_approve_spec is true the run stops at awaiting_approval once the spec has landed, for the person to read it. Returns the run id.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "name": {"type": "string", "maxLength": 60, "description": "Short English name, 2-60 characters; it becomes the repository name"},
+            "brief": {"type": "string", "maxLength": 8000, "description": "What to build, at least 10 characters: the requirement as the person put it, plus what they told you"},
+            "team_size": {"type": "integer", "minimum": 1, "maximum": 15, "description": "Helpers besides the lead (default 3, at most 15)"},
+            "budget_usd": {"type": "number", "minimum": 1, "maximum": 100000, "description": "Model cost cap for the run in USD (default 200)"},
+            "max_hours": {"type": "number", "minimum": 0.1, "maximum": 168, "description": "Team run-time cap in hours (default 4)"},
+            "feature_target": {"type": "integer", "minimum": 1, "maximum": 200, "description": "About how many acceptance features the planner writes (default 60)"},
+            "auto_approve_spec": {"type": "boolean", "description": "Start the team as soon as the spec lands, without a person's approval (default false)"},
+            "spec_review": {"type": "string", "enum": ["gate", "advise", "off"], "description": "Adversarial spec review: gate (default) sends serious findings back to the planner once and holds an open blocker for a person; advise only records; off skips it"},
+            "materials": {"type": "string", "maxLength": 64, "description": "Name of a reference-material folder under the app's data/materials/ (documents, data, designs), committed to the run's repository before the planner starts"}
+          },
+          "required": ["name", "brief"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "agent_factory_start_simulation",
+        "title": "Start a simulated run",
+        "description": "Start a free simulated run: synthetic data, no sessions and no model calls. The dashboard plays a whole multi-round run at speed, as a real one would look. Use it to show the factory or to try these tools. Returns the run id.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "helpers": {"type": "integer", "minimum": 1, "maximum": 999, "description": "Simulated helpers (default 8)"},
+            "speed": {"type": "number", "minimum": 1, "maximum": 2000, "description": "Run-time seconds per wall second (default 120)"},
+            "hours": {"type": "number", "minimum": 0.2, "maximum": 48, "description": "Simulated run time of the first round, in hours (default 6)"},
+            "rounds": {"type": "integer", "minimum": 1, "maximum": 6, "description": "Rounds the simulation plays by itself (default 3)"}
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "agent_factory_approve_spec",
+        "title": "Approve a run's spec",
+        "description": "Approve the spec of a run in awaiting_approval, so the team starts: its agents' sessions are opened and the run begins to spend on them. Only after the person has seen the spec and the review findings (agent_factory_spec, agent_factory_run_status) and said yes.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "run_id": {"type": "string", "maxLength": 80}
+          },
+          "required": ["run_id"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "agent_factory_message_lead",
+        "title": "Message a run's lead",
+        "description": "Pass the person's message to the run's lead (to the planner while the spec is being written). It is delivered when the agent's current tool call finishes, and the lead reads it as a message from the humans running the factory. Up to 4000 characters.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "run_id": {"type": "string", "maxLength": 80},
+            "text": {"type": "string", "maxLength": 4000}
+          },
+          "required": ["run_id", "text"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "agent_factory_control",
+        "title": "Pause, resume or stop a run",
+        "description": "pause stops every agent's turn where it is and keeps the sessions, resume continues them, stop ends the run for good: every turn is stopped and the agents' sessions stay in Kiro Crew to read (an ended run can still be sent a next round). Only when the person asks for it.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "run_id": {"type": "string", "maxLength": 80},
+            "action": {"type": "string", "enum": ["pause", "resume", "stop"]},
+            "reason": {"type": "string", "maxLength": 500}
+          },
+          "required": ["run_id", "action"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "agent_factory_next_round",
+        "title": "Send a finished run its next round",
+        "description": "Send a run that has ended its next instruction: a new round in which the planner revises the spec on top of the current main and the team builds the change, with the same repository, team database and history. budget_usd and max_hours are this round's allowance on top of what the run has used; what is left out stays as in the last round. It spends money (a simulated run excepted): confirm the instruction and the allowance with the person first.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "run_id": {"type": "string", "maxLength": 80},
+            "brief": {"type": "string", "maxLength": 8000, "description": "What this round adds, changes or fixes, at least 10 characters"},
+            "budget_usd": {"type": "number", "minimum": 1, "maximum": 100000},
+            "max_hours": {"type": "number", "minimum": 0.1, "maximum": 168},
+            "team_size": {"type": "integer", "minimum": 1, "maximum": 15},
+            "feature_target": {"type": "integer", "minimum": 1, "maximum": 200, "description": "At most this many new acceptance features"},
+            "auto_approve_spec": {"type": "boolean"}
+          },
+          "required": ["run_id", "brief"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "agent_factory_review_block",
+        "title": "Decide a blocked tool call",
+        "description": "Decide a tool call the safety monitor blocked (blocks under waiting_for_a_person in agent_factory_run_status): approved lets the call run, denied refuses it and lets the agent go on, removed takes the agent off the run (for the lead, that ends the run). Show the call and the monitor's reason to the person and do what they decide.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "run_id": {"type": "string", "maxLength": 80},
+            "block_id": {"type": "integer", "minimum": 1},
+            "decision": {"type": "string", "enum": ["approved", "denied", "removed"]},
+            "note": {"type": "string", "maxLength": 1000}
+          },
+          "required": ["run_id", "block_id", "decision"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "agent_factory_resolve_dispute",
+        "title": "Rule on a test dispute",
+        "description": "Rule on an agent's dispute of an acceptance test (disputes under waiting_for_a_person in agent_factory_run_status): accepted means the test is wrong and may change, rejected means it stands. The resolution is read by the agent and the lead. Rule as the person decides.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "run_id": {"type": "string", "maxLength": 80},
+            "dispute_id": {"type": "integer", "minimum": 1},
+            "status": {"type": "string", "enum": ["accepted", "rejected"]},
+            "resolution": {"type": "string", "maxLength": 2000}
+          },
+          "required": ["run_id", "dispute_id", "status", "resolution"],
+          "additionalProperties": false
+        }
+      }
+    ]
+  },
+  "l10n": {
+    "zh-CN": {
+      "displayName": "Agent Factory",
+      "pageLabel": "Agent Factory",
+      "description": "跑在你的 Crew 里的 AI 软件工厂：一句话需求，planner 写出规格和黑盒验收测试、对抗评审把关，再由 1 个 lead 加 N 个 helper（每个 agent 一个 Kiro Crew session）把产品做到 main 上全部测试通过。工厂的大屏就是这个 app 的页面，Agent Factory Operator 在对话里替你开工、盯进度、批规格、转达留言、发下一轮指令。"
+    }
+  }
+}

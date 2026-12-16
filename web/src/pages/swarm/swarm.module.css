@@ -1,0 +1,62 @@
+/* 蜂群: one canvas card filling the page + a 320px counters panel. */
+.layout { flex: 1; min-height: 560px; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--gap); }
+.stageCard { min-height: 0; min-width: 0; }
+.stage { position: relative; min-height: 0; overflow: hidden; border-radius: var(--r) var(--r) 0 0; }
+.canvas { position: absolute; inset: 0; touch-action: none; }
+.sim { font-weight: 500; color: var(--warn); }
+
+/* the panel takes the row's height instead of setting it: longer content scrolls inside */
+.side { position: relative; min-width: 0; }
+.panel { position: absolute; inset: 0; }
+.panelBody { flex: 1; min-height: 0; overflow-y: auto; }
+
+.sec { padding: 10px 16px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.sec .legend { gap: 2px; }
+.sec:last-child { border-bottom: 0; }
+.secHead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.secNote { font: 12px var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+
+.places { display: flex; flex-direction: column; gap: 3px; }
+.place { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; align-self: center; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent); }
+.placeName { flex: 1; min-width: 0; font-size: 12.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.placePct { font: 11px var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); }
+.placeNum { font: 600 17px/1.25 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); min-width: 3.2ch; text-align: right; }
+
+.marks { display: flex; flex-wrap: wrap; gap: 3px 12px; padding-top: 7px; border-top: 1px dashed var(--line); font-size: 11.5px; color: var(--muted); }
+.marks li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.marks b { font: 600 11px var(--mono); color: var(--bad); }
+.marks i { position: relative; display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.mkLead { background: var(--act-think); box-shadow: 0 0 0 1.5px var(--surface), 0 0 0 3px var(--accent); margin: 0 3px; }
+.mkBlocked { background: var(--act-blocked); box-shadow: 0 0 0 1.5px var(--surface), 0 0 0 3px var(--bad); margin: 0 3px; }
+.mkRemoved { background: var(--act-off); }
+.mkRemoved::before, .mkRemoved::after { content: ""; position: absolute; left: -2px; right: -2px; top: 50%; height: 1.5px; margin-top: -.75px; background: var(--bad); }
+.mkRemoved::before { transform: rotate(45deg); }
+.mkRemoved::after { transform: rotate(-45deg); }
+.mkPass { background: var(--accent); }
+.mkFail { box-shadow: inset 0 0 0 1.5px var(--muted); }
+
+.passRow { display: flex; align-items: baseline; gap: 8px; }
+.passNum { font: 600 30px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--accent); letter-spacing: -.01em; }
+.passTotal { font: 500 15px var(--mono); color: var(--muted); }
+
+.top { display: flex; flex-direction: column; gap: 5px; }
+.topRow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.topChip { flex: 0 1 172px; min-width: 0; justify-content: flex-start; }
+.topBar { flex: 1; min-width: 20px; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+.topBar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .4s cubic-bezier(.2,.8,.2,1); }
+.topNum { font: 600 13px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); min-width: 3ch; text-align: right; }
+
+/* hover tooltip content */
+.tip { display: flex; flex-direction: column; gap: 5px; min-width: 200px; max-width: 336px; padding: 2px 0; }
+.tipHead { display: flex; align-items: center; gap: 8px; }
+.tipId { font: 600 13.5px var(--mono); color: var(--ink); }
+.tipRole { font: 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.tipBad { font-size: 11.5px; color: var(--bad); }
+.tipTitle { font-size: 13px; color: var(--ink); line-height: 1.4; }
+.tipGrid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 12px; }
+.tipGrid dt { color: var(--muted); white-space: nowrap; }
+.tipGrid dd { margin: 0; color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
+.tipMono { font-family: var(--mono); font-size: 11.5px; }
+.tipMuted { color: var(--muted); }
+.tipFoot { font-size: 11px; color: var(--faint); padding-top: 4px; border-top: 1px dashed var(--line); }

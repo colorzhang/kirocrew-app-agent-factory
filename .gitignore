@@ -1,0 +1,29 @@
+# secrets / machine-local
+set-env-factory.sh
+*.pem
+
+# runtime state
+data/
+logs/
+run/
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# web
+web/node_modules/
+web/dist/
+web/.vite/
+ui/node_modules/
+ui/dist/
+*.tsbuildinfo
+
+# packed app (scripts/kirocrew-app.sh pack)
+/dist/
+
+.DS_Store
