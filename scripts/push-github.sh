@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Push this repository (the factory's own source) to a private GitHub repository under the configured owner.
+# Push this repository (the factory's own source) to its GitHub repository under the configured owner. A repository
+# that does not exist yet is created private; making it public is the owner's step on GitHub.
 #
 #   scripts/push-github.sh [repo-name]      default: kirocrew-app-agent-factory
 #
@@ -37,12 +38,10 @@ if [[ "$code" == 404 ]]; then
 elif [[ "$code" != 200 ]]; then
   echo "GitHub answered HTTP $code for $OWNER/$NAME: $(head -c 300 /tmp/af-gh.$$)" >&2
   exit 1
-elif [[ "$(jq -r .private /tmp/af-gh.$$)" != true ]]; then
-  echo "$OWNER/$NAME exists and is PUBLIC; refusing to push" >&2
-  exit 1
 fi
+visibility=$(jq -r .visibility /tmp/af-gh.$$)     # as it is now: what is pushed to a public repository is public at once
 
 git -c credential.helper= \
     -c 'credential.helper=!f() { echo "username=x-access-token"; echo "password=$AF_GH_TOKEN"; }; f' \
     push "https://github.com/$OWNER/$NAME.git" HEAD:refs/heads/main
-echo "pushed $(git rev-parse --short HEAD) to https://github.com/$OWNER/$NAME"
+echo "pushed $(git rev-parse --short HEAD) to https://github.com/$OWNER/$NAME ($visibility)"

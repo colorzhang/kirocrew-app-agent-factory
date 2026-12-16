@@ -134,7 +134,7 @@ python -m factory review <run-id> [--round N]       # 在运行之外把某一�
 python -m factory db import <postgres-url>          # 一次性：导入 0.2.0 及更早版本放在 Postgres 里的历史
 
 python -m factory snapshot <dir>                    # 把已结束的运行拷成一个数据目录（读的是拷贝，控制面不用停）
-scripts/push-github.sh                              # 把工厂自己的源码推到 GitHub（<owner>/kirocrew-app-agent-factory，私有）
+scripts/push-github.sh                              # 把工厂自己的源码推到 GitHub（<owner>/kirocrew-app-agent-factory；不存在时建成私有仓库）
 scripts/infra.sh deploy | env | status | destroy    # 0.2.0 的 CloudFormation 栈（infra/stack.yaml）
 ```
 
