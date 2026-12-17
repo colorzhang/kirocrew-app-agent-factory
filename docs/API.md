@@ -180,7 +180,7 @@ hook 脚本自己也不放行：读不到 `agent-endpoint`、连不上控制面�
 ## Kiro Crew app（`AF_EDGE=kirocrew`）
 
 作为 Kiro Crew app 时（`factory/kirocrew/launch.py` 启动），控制面是 app 的后端，绑在 Kiro Crew 给的回环端口上；**真实运行只在这里能启动**。
-配置项见 README「作为 Kiro Crew app」，存在 `$KIROCREW_HOME/apps/<app>/data/config.json`。配置不全或控制库打不开时，后端只起一个配置页，
+配置项见 README.zh-CN.md「作为 Kiro Crew app」，存在 `$KIROCREW_HOME/apps/<app>/data/config.json`。配置不全或控制库打不开时，后端只起一个配置页，
 好了就自己换成控制面。两条路进来：
 
 - **API 代理** `/apps/agent-factory/api/<path>` → `/api/<path>`。网关用 app 的密钥给每个请求签名，并附上签过名的 `X-KiroCrew-Principal`

@@ -1,201 +1,260 @@
 # Agent Factory
 
-AI 驱动的软件开发工厂，核心是**多 agent 协同**：1 个 lead + N 个 helper，每个 agent 一个 Kiro Crew 会话，只靠 Git 和一个共享
-DuckDB 数据库协调；「完成」由黑盒验收测试判定，三层安全防线全程在场，全过程在一块大屏上可见。
+**English** · [简体中文](README.zh-CN.md)
+
+An AI-driven software development factory built around **multi-agent collaboration**: 1 lead + N helpers, each agent in
+a Kiro Crew session of its own, coordinating only through Git and one shared DuckDB database. "Done" is decided by
+black-box acceptance tests, three layers of safety defence are in place throughout, and the whole process is visible on
+one dashboard.
+
+![Agent Factory running as a Kiro Crew app: the dashboard's Overview page with the factory topology, acceptance progress, rounds and the replay timeline](guide/kirocrew-app-agent-factory.png)
+
+**Usage guide video** (2.5 min, 1080p MP4, 37 MB): [guide/guide.en.mp4](guide/guide.en.mp4) · [subtitles](guide/guide.en.srt)
 
 ```
-一句话需求 ─► planner 写规格 + 验收测试 ─► 对抗评审 ─►（人）批准 ─► lead + helpers 开工 ─► 合并作业 + 评分器 ─► main 全绿
-     ▲                                                                                                │
-     └─────────────── 再发一条指令：下一轮，在现有 main、团队数据库和全部历史之上继续 ◄───────────────────┘
+one-line brief ─► planner: spec + acceptance tests ─► adversarial review ─► (human) approval ─┐
+      ▲     ┌─────────────────────────────────────────────────────────────────────────────────┘
+      │     └─► lead + helpers build ─► merge job + grader ─► main all green ─┐
+      └───── send another instruction: the next round continues on top of ◄───┘
+             the current main, team database and all history
 ```
 
-文档：[架构](docs/ARCHITECTURE.md) · [HTTP API](docs/API.md) · [大屏](docs/DASHBOARD.md)
+Docs (in Chinese): [Architecture](docs/ARCHITECTURE.md) · [HTTP API](docs/API.md) · [Dashboard](docs/DASHBOARD.md)
 
-## 多 agent 协同
+## Multi-agent collaboration
 
-| | 做法 |
+| | How |
 | --- | --- |
-| 角色 | **planner** 把一句话需求写成规格和黑盒验收测试；**lead** 设计分工、搭地基、带队；**helper** 认领任务并行开发 |
-| 一人一会话 | 每个 agent 一个 Kiro Crew 会话（`agents/worker.json`）和一份自己的仓库 clone，互不共享上下文 |
-| 协调 | 只靠 Git 和共享团队库（DuckDB）：任务、分工、公告、留言的表由 lead 自己设计，agent 之间没有别的通道。状态全部外置，换了会话也能从仓库和团队库接手 |
-| 合并 | agent 只能推自己的 `agent/<id>/*` 分支、提合并请求；只有合并作业能移动 main |
-| 验收 | 评分器每次在一份新检出里跑工厂保存的验收测试，不退步才合入。团队改不了评分标准：改 `acceptance/` 的合并请求要过规格评审，不服可以提异议、由人裁决 |
-| 唤醒 | 没事做的 agent 不轮询：它看过的表、分支、合并请求、验收项变了，或有人留言时，才开始下一个回合；15 分钟心跳兜底 |
-| 安全 | 三层防线：会话边界（每个工具调用先过 hook）、实时监控（逐次裁决，拿不到裁决就不执行）、离线监控（每 5 分钟跨 agent 复查） |
-| 人 | 批准规格、给 lead 留言（最迟三分钟送达）、暂停 / 继续 / 结束、停掉某个 helper、复核被拦截的调用、裁决异议、运行结束后发送新指令 |
+| Roles | The **planner** turns a one-line brief into a spec and black-box acceptance tests; the **lead** designs the division of work, lays the foundations and leads the team; **helpers** claim tasks and build in parallel |
+| One session each | Every agent has a Kiro Crew session (`agents/worker.json`) and a clone of the repository of its own; no context is shared between agents |
+| Coordination | Only through Git and the shared team database (DuckDB): the lead designs the tables for tasks, assignments, announcements and messages itself, and the agents have no other channel between them. All state is kept outside the sessions, so a new session can take over from the repository and the team database |
+| Merging | An agent can only push its own `agent/<id>/*` branches and open merge requests; only the merge job can move main |
+| Acceptance | Every time, the grader runs the factory's own saved copy of the acceptance tests in a fresh checkout, and a change is merged only if nothing regresses. The team cannot change what it is graded on: a merge request that changes `acceptance/` has to pass spec review, and a team that disagrees can raise a dispute for a human to rule on |
+| Wake-ups | An agent with nothing to do does not poll: its next turn starts only when a table, branch, merge request or acceptance feature it has looked at changes, or when someone leaves it a message; a 15-minute heartbeat is the fallback |
+| Safety | Three layers of defence: the session boundary (every tool call goes through a hook first), the real-time monitor (a verdict on every call; no verdict, no execution) and the offline monitor (a cross-agent re-check every 5 minutes) |
+| The human | Approves the spec, messages the lead (delivered within three minutes at the latest), pauses / resumes / stops the run, stops a single helper, reviews blocked calls, rules on disputes, and sends a new instruction after the run has ended |
 
-## 运行边界
+## Runtime boundary
 
-agent **没有沙箱**：会话跑在装着 Kiro Crew 的这台机器上，以你的用户身份、有网络。工作区只是约定，拦住它的是监控，不是隔离。
+Agents have **no sandbox**: sessions run on this machine, the one Kiro Crew is installed on, as your user and with
+network access. The workspace is only a convention; what stops an agent is the monitor, not isolation.
 
-- 每个工具调用先经 `preToolUse` hook（`factory/kirocrew/hook.sh`）交给实时监控，放行才执行；控制面不在、监控不答时一律拒绝。
-- helper 被拒，当场移出团队；lead 或 planner 被拒，全队停下，等人在「安全」页复核。
-- 验收不在团队手里：评分器每次从工厂保存的规格快照另起一份检出来构建、启动、跑测试。
-- 不具备的属性（网络隔离、写入限制、由网关认定的 agent 身份）在大屏「会话」页照实列着。
+- Every tool call first goes through the `preToolUse` hook (`factory/kirocrew/hook.sh`) to the real-time monitor and
+  runs only if it is allowed; when the control plane is down or the monitor does not answer, every call is refused.
+- A helper whose call is refused is removed from the team on the spot; when the lead or the planner is refused, the
+  whole team stops and waits for a human to review the call on the **Safety** page.
+- Acceptance is not in the team's hands: every time, the grader makes a separate checkout from the spec snapshot the
+  factory keeps, and builds, starts and tests the product there.
+- The properties it does not have (network isolation, write confinement, an agent identity attested by the gateway)
+  are listed as they are on the dashboard's **Sessions** page.
 
-**只在你愿意让一组 agent 以你的身份干活的机器上开真实运行。**
+**Start real runs only on a machine where you are willing to let a team of agents work as you.**
 
-## 作为 Kiro Crew app
+## As a Kiro Crew app
 
-整个仓库是一个 Kiro Crew app（`app.json`）：控制面是 app 的后端，大屏是 app 的页面，团队的 agent 是这个 Kiro Crew 里的会话；
-另有 **Agent Factory Operator**（`agents/operator.json`）在对话里替你用工厂。真实运行只在这里能开。
+The whole repository is a Kiro Crew app (`app.json`): the control plane is the app's backend, the dashboard is the
+app's page, and the team's agents are sessions in this Kiro Crew. There is also the **Agent Factory Operator**
+(`agents/operator.json`), which operates the factory for you from chat. Real runs can only be started here.
 
 ```bash
-scripts/kirocrew-app.sh install                                           # 构建并安装；改了代码之后用 update（需要 Kiro Crew 在跑）
-kirocrew app config agent-factory set mode factory                        # 配置项见下表
-kirocrew app disable agent-factory && kirocrew app enable agent-factory   # 改了配置或代码之后重启控制面
+scripts/kirocrew-app.sh install                                           # build and install; use update after code changes (needs Kiro Crew running)
+kirocrew app config agent-factory set mode factory                        # settings: see the table below
+kirocrew app disable agent-factory && kirocrew app enable agent-factory   # restart the control plane after a config or code change
 ```
 
-装好后到 Dashboard → Apps → Library → Agent Factory → **Enable**，信任它并批准它要的权限。Operator 的 14 个工具要在 app 详情页
-（`/apps/detail/agent-factory`）另行批准；更新之后有变化的工具要重新批准。
+Once installed, go to Dashboard → Apps → Library → Agent Factory → **Enable**, trust the app and approve the
+permissions it asks for. The Operator's 14 tools have to be approved separately on the app's detail page
+(`/apps/detail/agent-factory`); after an update, tools that changed have to be approved again.
 
-| 配置项 | 含义 |
+| Setting | Meaning |
 | --- | --- |
-| `mode` | `demo`（默认）：大屏、已有运行的历史（只读）和模拟运行，不花钱。`factory`：真实运行——agent 花 Kiro credits，监控、观察者和规格评审调 Amazon Bedrock（要 AWS 凭证） |
-| `aws_profile` | 调 Bedrock（和读 SSM 里的 GitHub 令牌）用的 AWS profile |
-| `region` | 调 Bedrock 的区域（默认 `us-west-2`） |
-| `env_file` | 导出 `AF_*` 设置的 shell 文件，默认是 app 目录里的 `set-env-factory.sh` |
-| `credit_usd` | 一个 Kiro credit 在运行预算里算多少美元（默认 0.04） |
+| `mode` | `demo` (default): the dashboard, the history of existing runs (read-only) and simulated runs; nothing is spent. `factory`: real runs — agents spend Kiro credits, and the monitors, the observer and the spec review call Amazon Bedrock (AWS credentials required) |
+| `aws_profile` | The AWS profile used to call Bedrock (and to read the GitHub token from SSM) |
+| `region` | The region Bedrock is called in (default `us-west-2`) |
+| `env_file` | A shell file that exports `AF_*` settings; by default `set-env-factory.sh` in the app directory |
+| `credit_usd` | How many US dollars one Kiro credit counts as in a run's budget (default 0.04) |
 
-**模型**：agent 用 Kiro Crew 网关上的模型，按 Kiro credits 计——默认 lead / planner = `claude-opus-5.5`，helper = `claude-sonnet-5.5`，新建运行时可换。
-监控与观察者（Haiku 5.5）、规格评审与裁判（Fable 5.2）走 Amazon Bedrock，按 token 计。
+**Models**: agents use the models on the Kiro Crew gateway, metered in Kiro credits — by default lead / planner =
+`claude-opus-5.5` and helper = `claude-sonnet-5.5`, changeable when a run is created. The monitors and the observer
+(Haiku 5.5) and the spec review and the judge (Fable 5.2) go through Amazon Bedrock, metered by token.
 
-**给别的机器安装**：`scripts/kirocrew-app.sh pack` 打出 `dist/agent-factory-<版本>.tar.gz`，对方解包后 `kirocrew app install ./agent-factory-<版本>`
-（要有 `git`、`bash`、`curl`，不需要这份检出和 Node）。`pack demo` 连同这里已结束的运行一起打包，对方在 demo 模式下只读回放——
-包里有这些运行的全部对话和仓库，给出去之前想好对方能不能看。
+**Installing on another machine**: `scripts/kirocrew-app.sh pack` writes `dist/agent-factory-<version>.tar.gz`; the
+recipient unpacks it and runs `kirocrew app install ./agent-factory-<version>` (`git`, `bash` and `curl` are needed;
+this checkout and Node are not). `pack demo` also packs the runs that have ended here, for the recipient to replay
+read-only in demo mode — the package holds those runs' complete conversations and repositories, so think about whether
+the recipient may see them before you hand it over.
 
-限制：
+Limits:
 
-- 一队最多 15 个 helper。Kiro Crew 同时只跑几个无人值守的回合（默认 4 个，`dashboard.max_background_turns`，上限 16），其余排队：人多了并不更快。
-- 只有在这台机器上用 `http://localhost` 打开 Kiro Crew 时大屏才能内嵌。
-- 控制面和 agent 都跑在这台机器上：机器睡眠时运行跟着停，醒来接着干。
-- agent 的回合只有 credits、没有 token 数，成本是 credits 折算的。
-- 不能直接从 git URL 安装（`web/dist`、`ui/dist` 不入库）：从本地检出安装，或者用 `pack` 打的包。
+- A team has at most 15 helpers. Kiro Crew runs only a few unattended turns at a time (4 by default,
+  `dashboard.max_background_turns`, 16 at most) and the rest wait in line: more agents do not make it faster.
+- The dashboard can be embedded only when Kiro Crew is opened at `http://localhost` on this machine.
+- The control plane and the agents all run on this machine: when the machine sleeps the run stops with it, and it
+  carries on when the machine wakes.
+- An agent's turn reports credits only, not token counts; its cost is converted from credits.
 
-## 独立的控制面
+## Standalone control plane
 
 ```bash
-./start-factory.sh [--no-build] [--restart]    # 大屏、历史和模拟运行
+./start-factory.sh [--no-build] [--restart]    # the dashboard, history and simulated runs
 ./start-factory.sh status
 ./stop-factory.sh
 ```
 
-它不是哪个 Kiro Crew 的后端，开不了会话：新建真实运行时回 503 并说明原因。
+It is not the backend of any Kiro Crew and cannot open sessions: creating a real run returns 503 with the reason.
 
-## 怎么用
+## How to use it
 
-1. **新建运行**。在 Kiro Crew 的 **Agent Factory** 页「运行列表」里填名称（英文，用来生成仓库名）和一句话需求，按需改团队规模
-   （1–15 个 helper）、各角色的模型、预算、时长上限；也可以在对话里让 Operator 替你开。需求用什么语言写，团队就用什么语言工作。
-   要带参考资料（文档、数据、设计稿）时，把文件连同一份说明用的 `README.md` 放进数据目录的 `materials/<名字>/`，创建时带上
-   `config.materials = "<名字>"`（API 或 Operator；大屏的表单里还没有这一项）。
-2. **规格**。planner 写出 `SPEC.md`、`features.json`、`acceptance/`、`factory.yaml` 和空壳。工厂先校验（结构正确、全套测试在空壳上
-   全部失败），再让一个看不到 planner 对话的模型做**对抗评审**：正确的实现会被判错、没做功能的桩也能通过、需求里要的东西没有测试管——
-   每条发现都带反例，阻断和重要的问题退回 planner 改一次。之后等待批准（开了自动批准、评审又没留下阻断问题时直接开工）。
-   评审模式 `spec_review` = `gate`（默认）/ `advise`（只记录）/ `off`。
-3. **开发**。团队自己组织，直到全部验收项在 main 上通过，或者预算、时长用完，或者人叫停。大屏十页——总览、蜂群、协作、代码、会话、
-   安全、经济、规格、迭代、运行列表——各看一面；底部时间轴可以拖回任意时刻回放，点任何 agent 看它的对话（每个工具调用带监控裁决），
-   也可以直接在 Kiro Crew 里打开它的会话。
+1. **Create a run.** In Kiro Crew, on the **Runs** page of **Agent Factory**, fill in a name (in English; the
+   repository name is derived from it) and a one-line brief, and adjust as needed the team size (1–15 helpers), the
+   model for each role, the budget and the time limit; or ask the Operator to start one for you from chat. The team
+   works in whatever language the brief is written in. To supply reference material (documents, data, designs), put
+   the files, together with a `README.md` that explains them, into `materials/<name>/` in the data directory and pass
+   `config.materials = "<name>"` when you create the run (through the API or the Operator; the dashboard's form does
+   not have this field yet).
+2. **Spec.** The planner writes `SPEC.md`, `features.json`, `acceptance/`, `factory.yaml` and a scaffold. The factory
+   validates them first (the structure is correct, and the whole test suite fails on the scaffold), then has a model
+   that cannot see the planner's conversation carry out an **adversarial review**, looking for tests that would fail a
+   correct implementation, tests that a stub implementing nothing would pass, and things the brief asks for that no
+   test covers — every finding comes with a counterexample, and blocker and major findings go back to the planner to
+   be fixed, once. The spec then waits for approval (with auto-approve on and no blocker left open by the review, the
+   team starts right away). Review mode: `spec_review` = `gate` (default) / `advise` (record only) / `off`.
+3. **Development.** The team organises itself until every acceptance feature passes on main, or the budget or time
+   limit runs out, or a human stops it. The dashboard's ten pages — Overview, Swarm, Coord, Code, Sessions, Safety,
+   Econ, Spec, Rounds, Runs — each show one side of it; the timeline at the bottom can be dragged back to any moment
+   for a replay, clicking any agent shows its conversation (every tool call with the monitor's verdict), and you can
+   also open its session directly in Kiro Crew.
 
-## 多轮迭代
+## Multi-round iteration
 
-运行结束后（全绿、被叫停、时间或预算用完都算）点**发送新指令**，写下这一轮要加什么、改什么、修什么，给它一份预算和时长，同一个运行进入下一轮：
+After a run has ended (all green, stopped, or out of time or budget — they all count), click **Send a new
+instruction**, write down what this round should add, change or fix, give it a budget and a time limit, and the same
+run enters its next round:
 
-1. planner 在现有 `main` 之上修订规格：旧验收项不动，新的追加在后；指令要改掉的旧行为，就改写那条验收项自己的测试。它不许碰产品代码。
-2. 工厂校验修订：新增的验收项在现有产品上必须全部失败；测试没被改写的旧项不许因此变红；被改写、现在过不了的旧项被重开。然后同样过对抗评审。
-3. 批准后团队在新会话、新 clone 里开工；仓库、团队库、合并请求、对话记录和计数器全部接着用。
+1. The planner revises the spec on top of the current `main`: existing acceptance features stay untouched and new ones
+   are appended after them; where the instruction changes an old behaviour, the planner rewrites that feature's own
+   tests. It is not allowed to touch product code.
+2. The factory validates the revision: every new feature must fail on the current product; old features whose tests
+   were not rewritten must not turn red because of it; old features that were rewritten and no longer pass are
+   reopened. The revision then goes through the adversarial review in the same way.
+3. After approval the team starts work in new sessions and new clones; the repository, the team database, the merge
+   requests, the conversation records and the counters all carry on.
 
-运行时钟只在团队开工期间走；预算和时长上限是「已用 + 本轮额度」。
+The run clock only ticks while the team is at work; the budget and time caps are "used so far + this round's
+allowance".
 
-## GitHub 发布
+## Publishing to GitHub
 
-配了 `AF_GITHUB_OWNER`（账号或组织）时，每次运行一个私有仓库 `<owner>/af-<run-id>`，合并请求在上面是 PR；没配时仓库只留在本地。
-代码库放在哪里可以逐次运行改：
-大屏「代码」页顶部的**存放设置**里选「本地」（只留在控制面的镜像 `data/repos/<run-id>.git` 里，不对外发布）或「GitHub 仓库」
-（填 `owner/name`，不存在时建成私有仓库，保存后立即把全部分支推过去；已结束的运行也可以这样补推）。令牌只放在 SSM，由控制面读，
-agent 的工作区里没有它：
+With `AF_GITHUB_OWNER` set (an account or an organisation), every run gets a private repository
+`<owner>/af-<run-id>`, where merge requests appear as PRs; without it the repository stays local. Where the code is
+kept can be changed run by run: under **Storage** at the top of the dashboard's **Code** page, choose **Local** (kept
+only in the control plane's mirror `data/repos/<run-id>.git`, not published) or **GitHub repository** (enter
+`owner/name`; it is created as a private repository if it does not exist, and all branches are pushed there as soon
+as you save; a run that has already ended can be pushed after the fact in the same way). The token is kept only in
+SSM and read by the control plane; it is not in the agents' workspaces:
 
 ```bash
 aws ssm put-parameter --region us-west-2 --name /agent-factory/github/token --type SecureString --overwrite --value 'ghp_…'
 ```
 
-需要 classic PAT 的 `repo` 权限，或 fine-grained PAT（All repositories；Administration / Contents / Pull requests / Commit statuses 读写）。
-写入后 5 分钟内，进行中的运行自动建仓库并开始推送；已结束的运行用 `python -m factory publish <run-id>`。没有令牌时一切照常在控制面的
-镜像（`data/repos/`）上进行，只是不对外发布。
+It needs a classic PAT with the `repo` scope, or a fine-grained PAT (All repositories; read and write on
+Administration / Contents / Pull requests / Commit statuses). Within 5 minutes of the token being written, runs in
+progress create their repositories and start pushing automatically; for runs that have ended, use
+`python -m factory publish <run-id>`. Without a token everything carries on as usual on the control plane's mirror
+(`data/repos/`); it is just not published.
 
-已知缺口：PR 上的「已合入」评论写不全，commit status 没有实现；会话版还没有对着真实的 GitHub 发布过。
+Known gaps: the "merged" comment on PRs is incomplete and commit statuses are not implemented; the session-based
+version has not yet been published against the real GitHub.
 
-## 运维
+## Operations
 
 ```bash
-# 这三条直接打开控制库：先停掉控制面（app：停用；独立：./stop-factory.sh）
-# app 的数据：前面加 AF_DATA_DIR=~/.kiro/crew/apps/agent-factory/data；独立的控制面：先 source set-env-factory.sh
-python -m factory publish <run-id>                  # 把一次运行的仓库推到 GitHub
-python -m factory review <run-id> [--round N]       # 在运行之外把某一轮的规格再对抗评审一遍（不写回运行）
-python -m factory db import <postgres-url>          # 一次性：导入 0.2.0 及更早版本放在 Postgres 里的历史
+# These three open the control database directly, so stop the control plane first (app: disable it; standalone: ./stop-factory.sh)
+# App data: prefix with AF_DATA_DIR=~/.kiro/crew/apps/agent-factory/data; standalone control plane: source set-env-factory.sh first
+python -m factory publish <run-id>                  # push a run's repository to GitHub
+python -m factory review <run-id> [--round N]       # adversarially review one round's spec again, outside the run (not written back to the run)
+python -m factory db import <postgres-url>          # one-off: import the history that 0.2.0 and earlier kept in Postgres
 
-python -m factory snapshot <dir>                    # 把已结束的运行拷成一个数据目录（读的是拷贝，控制面不用停）
-scripts/push-github.sh                              # 把工厂自己的源码推到 GitHub（<owner>/kirocrew-app-agent-factory；不存在时建成私有仓库）
-scripts/infra.sh deploy | env | status | destroy    # 0.2.0 的 CloudFormation 栈（infra/stack.yaml）
+python -m factory snapshot <dir>                    # copy the ended runs into a data directory (it reads a copy: no need to stop the control plane)
+scripts/push-github.sh                              # push the factory's own source to GitHub (<owner>/kirocrew-app-agent-factory; created as a private repository if missing)
+scripts/infra.sh deploy | env | status | destroy    # the CloudFormation stack of 0.2.0 (infra/stack.yaml)
 ```
 
-- **数据**都在数据目录里（app：`~/.kiro/crew/apps/agent-factory/data/`；独立：`data/`）：控制库 `factory.duckdb`、每次运行的团队库
-  `teamdb/<run-id>.duckdb`、Git 镜像 `repos/<run-id>.git`、agent 的工作区 `work/<run-id>/<agent>/`（一轮结束即删）。
-  一个 DuckDB 文件同一时刻只能被一个进程打开。
-- **日志**：独立控制面在 `logs/factory.log`，app 在数据目录的 `logs/backend.log`。
-- **控制面重启**（停用再启用 app、Kiro Crew 重启、机器睡眠）：进行中的运行原地等着，其间 agent 的工具调用全部被 hook 拒绝；
-  控制面回来后接上原来的会话继续，会话没了就开一个新的，从仓库和团队库接手。
+- **Data** all lives in the data directory (app: `~/.kiro/crew/apps/agent-factory/data/`; standalone: `data/`): the
+  control database `factory.duckdb`, each run's team database `teamdb/<run-id>.duckdb`, the Git mirror
+  `repos/<run-id>.git`, and the agents' workspaces `work/<run-id>/<agent>/` (deleted as soon as a round ends). A
+  DuckDB file can be opened by only one process at a time.
+- **Logs**: the standalone control plane's are in `logs/factory.log`, the app's in `logs/backend.log` in the data
+  directory.
+- **Control plane restarts** (disabling and re-enabling the app, a Kiro Crew restart, the machine sleeping): runs in
+  progress wait where they are, and in the meantime every tool call an agent makes is refused by the hook; once the
+  control plane is back it reconnects to the original sessions and carries on, and where a session is gone it opens a
+  new one, which takes over from the repository and the team database.
 
-## 开发与测试
+## Development and testing
 
 ```bash
 uv venv --python 3.12 .venv && uv pip install -r requirements.txt 'pytest-asyncio>=0.23' 'ruff>=0.5'
-.venv/bin/python -m pytest tests/                       # 约 3 分钟；不碰真实的 Kiro Crew、AWS 和 GitHub
+.venv/bin/python -m pytest tests/                       # about 3 minutes; touches no real Kiro Crew, AWS or GitHub
 
-# 不花钱看大屏：模拟运行（界面上标明「模拟数据」），可模拟到 999 个 helper
+# See the dashboard without spending anything: simulated runs (marked "SIMULATED DATA" in the UI), with up to 999 helpers
 AF_DEV=1 AF_ROLE=viewer AF_SECRET_AGENT_FACTORY_ADMIN_PASSWORD=dev AF_DATA_DIR=/tmp/af-dev-data \
   .venv/bin/python -m uvicorn factory.main:app --port 8101
-cd web && npm run dev                                   # http://127.0.0.1:5180，登录密码 dev，「运行列表」里启动模拟
+cd web && npm run dev                                   # http://127.0.0.1:5180, sign-in password dev; start a simulation on the Runs page
 ```
 
-运行级的测试跑在一个替身 Kiro Crew 网关上（`tests/fakecrew.py`）：hook、git、`sql`、`mr`、合并作业和评分器都是真的，模型是脚本化的。
+Run-level tests run against a stand-in Kiro Crew gateway (`tests/fakecrew.py`): the hook, git, `sql`, `mr`, the merge
+job and the grader are all real; the models are scripted.
 
-## 目录
+## Directory layout
 
 ```
-factory/        控制面：编排（orchestrator、runtime）、合并作业（mergejob）、评分器（grader）、规格评审（specreview）、
-                监控（monitor/）、会话驱动（gateway/、kirocrew/）、给 agent 的接口（agentapi、agentcli、workspace）
-web/            大屏（React + Vite + TypeScript）
-ui/             Kiro Crew 里的 app 页面（嵌入大屏）
-agents/         worker.json：团队的 agent；operator.json：Agent Factory Operator
-skills/         Operator 的 skill
-app.json        Kiro Crew app 清单
-scripts/        安装、打包、部署脚本        infra/    0.2.0 的 CloudFormation 模板
+factory/        the control plane: orchestration (orchestrator, runtime), merge job (mergejob), grader (grader),
+                spec review (specreview), monitors (monitor/), session drivers (gateway/, kirocrew/),
+                interfaces for the agents (agentapi, agentcli, workspace)
+web/            the dashboard (React + Vite + TypeScript)
+ui/             the app's page in Kiro Crew (embeds the dashboard)
+agents/         worker.json: the team's agents; operator.json: the Agent Factory Operator
+skills/         the Operator's skill
+app.json        the Kiro Crew app manifest
+scripts/        install, pack and deploy scripts        infra/    the CloudFormation template of 0.2.0
 docs/           ARCHITECTURE.md · API.md · DASHBOARD.md
-tests/          全流程测试：替身 Kiro Crew 网关 + 脚本化模型
+tests/          end-to-end tests: a stand-in Kiro Crew gateway + scripted models
 ```
 
-## 实测
+## Measured results
 
-| 需求 | 团队 | 验收 | 团队阶段用时 | 模型成本 |
+| Brief | Team | Acceptance | Team-phase time | Model cost |
 | --- | --- | --- | --- | --- |
-| 键值 HTTP 服务 | 1 lead + 2 helper | 6 条 | 96 秒 | $0.65 |
-| 团队看板协作应用（REST + WebSocket + React） | 1 lead + 8 helper | 60 条 / 452 个测试用例 | 20 分 34 秒 | $25.53 |
-| 网页塔防游戏（Canvas，美术和音效全部由代码生成） | 1 lead + 8 helper | 45 条 / 251 | 58 分 11 秒 | 约 $30.1 |
-| 单文件 HTML 研究报告 | 1 lead + 8 helper | 60 条 / 231 | 8 小时 1 分（其中等人复核 4 小时 58 分） | $169.28 |
-| Agentic CRM SaaS（两轮） | 1 lead + 30 helper | 144 条 / 301 | 33 分 + 79 分 | $128.79 |
-| 108 页英文报告译成中文电子书（EPUB / PDF / 网页） | 1 lead + 20 helper | 70 条 / 539 | 80 分 35 秒 | $213.26 |
-| 企业经营分析与异常归因 Agent（三轮） | 1 lead + 30 / 20 / 2 helper | 170 条 / 920 | 195 分钟 | $524.71 |
+| Key-value HTTP service | 1 lead + 2 helpers | 6 features | 96 s | $0.65 |
+| Team kanban collaboration app (REST + WebSocket + React) | 1 lead + 8 helpers | 60 features / 452 test cases | 20 min 34 s | $25.53 |
+| Browser tower-defence game (Canvas; all art and sound effects generated by code) | 1 lead + 8 helpers | 45 features / 251 | 58 min 11 s | about $30.1 |
+| Single-file HTML research report | 1 lead + 8 helpers | 60 features / 231 | 8 h 1 min (4 h 58 min of it waiting for human review) | $169.28 |
+| Agentic CRM SaaS (two rounds) | 1 lead + 30 helpers | 144 features / 301 | 33 min + 79 min | $128.79 |
+| A 108-page English report translated into a Chinese e-book (EPUB / PDF / web) | 1 lead + 20 helpers | 70 features / 539 | 80 min 35 s | $213.26 |
+| Business-performance analysis and anomaly-attribution agent (three rounds) | 1 lead + 30 / 20 / 2 helpers | 170 features / 920 | 195 min | $524.71 |
 
-第一行是当前的会话版（Kiro Crew 0.15）；其余是 0.2.0 上跑的（每个 agent 一台断网沙箱，模型全部走 Bedrock），它们的 main 都在工厂之外
-重新构建、跑过全套验收。几条教训：
+The first row is the current session-based version (Kiro Crew 0.15); the others ran on 0.2.0 (a network-isolated
+sandbox per agent, every model through Bedrock), and the main of each was rebuilt outside the factory and passed the
+full acceptance suite. A few lessons:
 
-- **验收全绿不等于做得好。** 界面、译文、事实、接上真实模型后的行为，验收测试测不到，每次都是人在工厂之外看出来的。给人工评审留窗口的
-  做法：在规格里加一条「发布放行」验收项（放行码只在操作员手里），到时暂停运行。
-- **人要离开时先暂停。** 等人复核的空转曾占一次运行成本的近一半；改成按事件唤醒之前，团队 43% 的 credits 花在定时的「再看一眼」上。
-- **规格对抗评审值这个钱。** 几十条验收项的规格一遍 3–8 分钟、约 $3–5；抽查 20 条发现，19 条成立。它替代不了事实核对和看画面。
+- **All-green acceptance does not mean it was done well.** The UI, the translation, the facts, the behaviour once real
+  models are plugged in: acceptance tests cannot measure these, and every time it was a human, outside the factory,
+  who spotted the problems. One way to leave a window for human review: add a "release sign-off" acceptance feature
+  to the spec (only the operator holds the sign-off code), and pause the run when it gets there.
+- **Pause before you walk away.** Idling while waiting for human review once made up nearly half of a run's cost;
+  before wake-ups became event-driven, the team spent 43% of its credits on timed "one more look" turns.
+- **The adversarial spec review is worth the money.** For a spec with a few dozen acceptance features, one pass takes
+  3–8 minutes and about $3–5; of 20 findings spot-checked, 19 held up. It does not replace fact-checking or looking
+  at the screens.
 
-## 成本
+## Cost
 
-- 每次运行有硬预算（美元；agent 的 credits 按 `credit_usd` 折算，Bedrock 上的调用按 token 计）和时长上限，到线即停，大屏「经济」页实时显示。
-- 实时监控每个工具调用一次 Haiku 5.5（约 $0.0002）；规格对抗评审小规格一遍 $0.1–0.35，几十条验收项一遍约 $2.6–5.3，一轮最多两遍。
-- 0.2.0 留在 AWS 上的栈（CloudFront、EC2，以及不再使用的 RDS 和 MicroVM 网络资源）删除之前照常计费。
+- Every run has a hard budget (in US dollars; the agents' credits are converted at `credit_usd`, calls on Bedrock are
+  metered by token) and a time limit; it stops the moment either is reached, and the dashboard's **Econ** page shows
+  them live.
+- The real-time monitor makes one Haiku 5.5 call per tool call (about $0.0002); the adversarial spec review costs
+  $0.1–0.35 a pass for a small spec and about $2.6–5.3 a pass for a few dozen acceptance features, with at most two
+  passes a round.
+- The stack that 0.2.0 left on AWS (CloudFront, EC2, and the RDS and MicroVM network resources that are no longer
+  used) keeps being billed as usual until it is deleted.

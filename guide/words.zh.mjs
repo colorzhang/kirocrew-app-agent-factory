@@ -1,6 +1,6 @@
 // The guide in Chinese: what is said (one caption a line), what the cards read, what is typed into the control room,
-// and the control room's own labels that the storyboard finds its way by. The terms are the control room's and the
-// README's: lead, helper, planner and agent stay as they are, a feature is a 验收项, the spec is the 规格.
+// and the control room's own labels that the storyboard finds its way by. The terms are the control room's and
+// README.zh-CN.md's: lead, helper, planner and agent stay as they are, a feature is a 验收项, the spec is the 规格.
 export default {
   lang: 'zh',
   title: 'Kiro Crew 上的 Agent Factory：使用指南',

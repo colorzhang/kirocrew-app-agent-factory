@@ -11,7 +11,7 @@
 # data directory is data/ in there: an update leaves it alone, and a first install starts it from the source's data/
 # when the source has one.
 # Turning it on is the owner's step: Dashboard → Apps → Library → Agent Factory → Enable, and trust the app there.
-# Configure it with `kirocrew app config agent-factory set <key> <value>` (README, "作为 Kiro Crew app").
+# Configure it with `kirocrew app config agent-factory set <key> <value>` (README, "As a Kiro Crew app").
 #
 # Kiro Crew approves the app's agent tools (app.json `agentTools`, the Operator's tools) one by one: a new tool, or one
 # whose title, description or input schema changed, stays off until the owner approves it on the app's page. After an
@@ -53,8 +53,10 @@ report() {
   kirocrew app info agent-factory 2>/dev/null | waiting_tools || true
 }
 
-# What the app runs on: the manifest and what it names, the backend, the two built bundles (not their sources), docs.
-PACK=(app.json requirements.txt README.md docs assets agents skills factory ui/icon.svg ui/dist web/dist)
+# What the app runs on: the manifest and what it names, the backend, the two built bundles (not their sources), docs
+# (the README in both languages and the screenshot it shows).
+PACK=(app.json requirements.txt README.md README.zh-CN.md guide/kirocrew-app-agent-factory.png docs assets agents skills
+      factory ui/icon.svg ui/dist web/dist)
 
 # pack [demo]
 pack() {
