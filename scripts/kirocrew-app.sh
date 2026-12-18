@@ -54,9 +54,9 @@ report() {
 }
 
 # What the app runs on: the manifest and what it names, the backend, the two built bundles (not their sources), docs
-# (the README in both languages and the screenshot it shows).
-PACK=(app.json requirements.txt README.md README.zh-CN.md guide/kirocrew-app-agent-factory.png docs assets agents skills
-      factory ui/icon.svg ui/dist web/dist)
+# (the README in both languages and the screenshot it shows) — and the LICENSE, which has to go with every copy.
+PACK=(app.json LICENSE requirements.txt README.md README.zh-CN.md guide/kirocrew-app-agent-factory.png docs assets
+      agents skills factory ui/icon.svg ui/dist web/dist)
 
 # pack [demo]
 pack() {

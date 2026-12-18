@@ -204,3 +204,7 @@ tests/          全流程测试：替身 Kiro Crew 网关 + 脚本化模型
 - 每次运行有硬预算（美元；agent 的 credits 按 `credit_usd` 折算，Bedrock 上的调用按 token 计）和时长上限，到线即停，大屏「经济」页实时显示。
 - 实时监控每个工具调用一次 Haiku 5.5（约 $0.0002）；规格对抗评审小规格一遍 $0.1–0.35，几十条验收项一遍约 $2.6–5.3，一轮最多两遍。
 - 0.2.0 留在 AWS 上的栈（CloudFront、EC2，以及不再使用的 RDS 和 MicroVM 网络资源）删除之前照常计费。
+
+## 许可证
+
+Apache License 2.0，见 [LICENSE](LICENSE)。

@@ -258,3 +258,7 @@ full acceptance suite. A few lessons:
   passes a round.
 - The stack that 0.2.0 left on AWS (CloudFront, EC2, and the RDS and MicroVM network resources that are no longer
   used) keeps being billed as usual until it is deleted.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
