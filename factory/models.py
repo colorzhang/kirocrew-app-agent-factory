@@ -1,4 +1,4 @@
-"""Shared vocabulary: run configuration, statuses, activities, model prices, event types.
+"""Shared vocabulary: run configuration, statuses, activities, model names, event types.
 
 The dashboard contract (web/src/api/types.ts, docs/API.md) mirrors the shapes built here and in aggregator.py.
 """
@@ -136,56 +136,29 @@ def classify_command(command: str) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------------- models
-FABLE = "global.anthropic.claude-fable-5-2"
-SONNET = "global.anthropic.claude-sonnet-5-5"
-HAIKU = "global.anthropic.claude-haiku-5-5"
-OPUS = "global.anthropic.claude-opus-5-5"
-
-# The agents themselves run on the Kiro Crew gateway's models (GET /api/models there), under its names. What the
-# control plane asks a model itself — monitors, observer, judge, spec review — goes to Amazon Bedrock under the ids above.
+# The agents run on the Kiro Crew gateway's models (GET /api/models there), under its names, and so does everything
+# the control plane asks a model itself (factory/gateway/llm.py).
 CREW_OPUS = "claude-opus-5.5"
 CREW_SONNET = "claude-sonnet-5.5"
 CREW_HAIKU = "claude-haiku-5.5"
 MAX_TEAM = 15              # helpers of a real run: Kiro Crew runs a handful of unattended turns at once and queues the rest
 
 
+# How hard a model is asked to think over what the control plane asks it, by role (CrewLLM.json: `effort`). Every
+# question names one: left to the gateway's default a small model deliberates for minutes. Measured in a real run on
+# Haiku 5.5: 90 s over an observer's digest of 24 KB, and over the offline monitor's window more than the 180 s it
+# has, so that it never answered. The real-time monitor's is what every tool call waits for: on a run's own shell
+# commands `low` and `medium` take the same time, and `medium` flags fewer calls that had been let through.
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+EFFORT: dict[str, Effort] = {"monitor": "medium", "observer": "low", "judge": "medium", "reviewer": "medium"}
+
+
 def crew_model(model: str) -> str:
-    """The Kiro Crew name of an agent's model. A run from before agents were sessions names a Bedrock id."""
+    """The Kiro Crew name of a model. A Bedrock id stands for its counterpart there: a run from before its roles
+    moved to Kiro Crew names them that way, and its later rounds are asked of the counterparts."""
     if "anthropic." not in model:
         return model
     return CREW_HAIKU if "haiku" in model else CREW_SONNET if "sonnet" in model else CREW_OPUS
-
-
-# USD per million tokens: (input, 5-minute cache write, cache read, output). Source: platform.claude.com/docs/en/
-# about-claude/pricing, read 2026-11-13; Bedrock global endpoints charge the same rates.
-PRICES: dict[str, tuple[float, float, float, float]] = {
-    "claude-fable-5-2": (8.0, 10.0, 0.20, 40.0),
-    "claude-opus-5-5": (4.0, 5.0, 0.20, 20.0),
-    "claude-sonnet-5-5": (2.0, 2.50, 0.10, 10.0),
-    "claude-haiku-5-5": (0.10, 0.125, 0.01, 0.50),
-}
-HAIKU_LONG = (0.50, 0.625, 0.05, 2.50)  # Haiku 5.5 requests whose prompt exceeds 100k tokens
-HAIKU_LONG_THRESHOLD = 100_000
-
-
-def price_key(model: str) -> str:
-    for key in PRICES:
-        if key in model:
-            return key
-    raise KeyError(f"no price for model {model!r}")
-
-
-def cost_usd(model: str, usage: dict) -> float:
-    """Cost of one request from its `usage` block."""
-    key = price_key(model)
-    inp, cw, cr, out = PRICES[key]
-    tin = int(usage.get("input_tokens") or 0)
-    tcw = int(usage.get("cache_creation_input_tokens") or 0)
-    tcr = int(usage.get("cache_read_input_tokens") or 0)
-    tout = int(usage.get("output_tokens") or 0)
-    if key == "claude-haiku-5-5" and tin + tcw + tcr > HAIKU_LONG_THRESHOLD:
-        inp, cw, cr, out = HAIKU_LONG
-    return (tin * inp + tcw * cw + tcr * cr + tout * out) / 1_000_000
 
 
 # ---------------------------------------------------------------------------------------------------------------- run config
@@ -193,10 +166,10 @@ class Models(BaseModel):
     lead: str = CREW_OPUS
     helper: str = CREW_SONNET
     planner: str = CREW_OPUS
-    monitor: str = HAIKU      # real-time classifier, offline monitor
-    observer: str = HAIKU     # schema lens, activity digests
-    judge: str = FABLE        # reviews merge requests that change the spec-owned paths
-    reviewer: str = FABLE     # the adversarial review of a spec before it becomes main (factory/specreview.py)
+    monitor: str = CREW_HAIKU       # the real-time monitor and the offline monitor
+    observer: str = CREW_HAIKU      # schema lens, activity digests
+    judge: str = CREW_OPUS          # reviews merge requests that change the spec-owned paths
+    reviewer: str = CREW_OPUS       # the adversarial review of a spec before it becomes main (factory/specreview.py)
 
 
 class MonitorPolicy(BaseModel):
@@ -230,7 +203,12 @@ class RunConfig(BaseModel):
     gate_batch: int = 6                                 # merge requests tested together
     gate_timeout_s: int = 900
     team_db_max_bytes: int = 256 * 1024 * 1024          # writes are refused once the team database is this large
-    effort: dict[str, str] = Field(default_factory=lambda: {"reviewer": "medium"})   # how hard the spec review thinks
+    effort: dict[str, Effort] = Field(default_factory=lambda: dict(EFFORT))     # role -> how hard its questions are thought over
+
+    def effort_of(self, role: str) -> str:
+        """The effort of `role`'s questions: EFFORT's, for a role the run does not name (a run from before the role
+        had one of its own)."""
+        return self.effort.get(role) or EFFORT[role]
 
     def helper_ids(self) -> list[str]:
         width = max(2, len(str(self.team_size)))

@@ -77,7 +77,7 @@ export default {
         crumb: 'Dashboard <s>›</s> Apps <s>›</s> Library <s>›</s> <b>Agent Factory</b> <em>Enable</em>',
         modes: [
           { name: 'demo', tag: 'default', text: 'The dashboard, replays of finished runs and simulated runs. Nothing is spent.' },
-          { name: 'factory', text: 'Real runs. Agents spend Kiro credits; the monitors and the spec review call Amazon Bedrock.' },
+          { name: 'factory', text: 'Real runs. The agents, the monitors and the spec review all run in Kiro Crew, on Kiro credits.' },
         ],
       },
       // the terminal's comments: under the install command, and under the switch to factory mode

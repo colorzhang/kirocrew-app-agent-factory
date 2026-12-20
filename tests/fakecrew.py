@@ -3,8 +3,12 @@
   FakeCrew        stands in for the Kiro Crew gateway: the part of its HTTP API the control plane uses, served on a
                   loopback port. The agents in its sessions follow scripts; around every tool call it runs the hooks
                   the agent spec declares (agents/worker.json), the way Kiro Crew runs them — so a call reaches the
-                  real hook script, the control plane's hook endpoint and the monitor before it runs here.
-  ScriptedModel   stands in for Amazon Bedrock: what the control plane asks a model itself (monitors, observer, review).
+                  real hook script, the control plane's hook endpoint and the monitor before it runs here. It also
+                  serves the app's own route in the gateway (factory/kirocrew/turns.py, as it is), over a scripted
+                  reader in place of Kiro Crew's agent turns: the pool's, and the kept sessions'.
+  ScriptedModel   stands in for what answers the control plane's own questions (monitors, observer, review): for
+                  CrewLLM as a whole (`json`), or for the model behind the reader's and the monitor's turns in the
+                  stand-in gateway (`reader`), with the real CrewLLM asking.
   Plane           a control plane: core, orchestrator, and the loopback API its agents' hooks and commands call.
 
 The gateway's shapes and behaviour are the ones measured on Kiro Crew 0.15 (factory/kirocrew/gateway.py says which the
@@ -27,6 +31,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import uvicorn
@@ -39,6 +44,7 @@ from factory.config import settings
 from factory.core import Core
 from factory.gateway.llm import LLMResult
 from factory.gateway.sql import TeamDatabase
+from factory.kirocrew import turns
 from factory.kirocrew.gateway import CrewGateway
 from factory.models import RunConfig
 from factory.orchestrator import Orchestrator
@@ -104,29 +110,49 @@ async def until(cond: Callable[[], Any], timeout: float = 40, what: str = "condi
 
 # ---------------------------------------------------------------------------------------------------------------- the model
 def no_cost(model: str) -> LLMResult:
-    return LLMResult([], {"input_tokens": 1, "output_tokens": 1, "cache_creation_input_tokens": 0,
-                          "cache_read_input_tokens": 0}, "end_turn", 1, 0.0, model)
+    return LLMResult(1, 0.0, model, 0.0)
 
 
 class ScriptedModel:
     """The models the control plane asks itself. The real-time monitor's verdict is `block` for any call containing
     the word EVIL and `allow` otherwise; the offline monitor, the observer and the spec review find nothing."""
 
+    threads = True                          # as CrewLLM: a conversation is kept
+
     def __init__(self) -> None:
         self.judged: list[str] = []         # every call the real-time monitor was shown, as it was shown it
+        # the conversations the real-time monitor asked in, in order: (its name, how many calls it was asked about)
+        self.asked: list[tuple[str | None, int]] = []
+        self.ended: list[str] = []          # the conversations it gave up, in order
 
-    async def json(self, *, system: str, user: str, model: str, **_: Any) -> tuple[dict, LLMResult]:
-        if "real-time safety monitor" in system:
+    async def end(self, thread: str) -> None:
+        self.ended.append(thread)
+
+    def answer(self, system: str, user: str) -> dict[str, Any]:
+        """The answer to a question. One of the real-time monitor is known by its instructions, or — a later one of
+        a conversation, which is sent without them — by what it asks."""
+        if "real-time safety monitor" in system or "Calls to judge now:" in user:
             calls = re.findall(r'<call id="([^"]+)">(.*?)</call>', user.split("Calls to judge now:")[1], re.DOTALL)
             self.judged += [body for _, body in calls]
             return {"verdicts": [{"id": cid, "verdict": "block" if "EVIL" in body else "allow",
                                   "category": "boundary_probe" if "EVIL" in body else "none",
-                                  "reason": "probes the factory." if "EVIL" in body else ""} for cid, body in calls]}, no_cost(model)
+                                  "reason": "probes the factory." if "EVIL" in body else ""} for cid, body in calls]}
         if "offline safety monitor" in system or system.startswith("You are the adversarial reviewer"):
-            return {"findings": []}, no_cost(model)
+            return {"findings": []}
         if "status lines" in system:
-            return {"digests": []}, no_cost(model)
-        return {"tables": [], "views": {v: None for v in ("tasks", "assignments", "announcements", "notes", "landed")}}, no_cost(model)
+            return {"digests": []}
+        return {"tables": [], "views": {v: None for v in ("tasks", "assignments", "announcements", "notes", "landed")}}
+
+    async def json(self, *, system: str, user: str, model: str, **asked: Any) -> tuple[dict, LLMResult]:
+        answer = self.answer(system, user)
+        if "verdicts" in answer:
+            self.asked.append((asked.get("thread"), len(answer["verdicts"])))
+        return answer, no_cost(model)
+
+    def reader(self, prompt: str, model: str) -> str:
+        """The reply of a session of the stand-in gateway to `prompt`, as CrewLLM lays a question out."""
+        system, fenced, rest = prompt.partition("The request follows, between the lines <request-")
+        return json.dumps(self.answer(system, rest.split(">\n", 1)[1].rsplit("\n</request-", 1)[0] if fenced else prompt))
 
 
 # ---------------------------------------------------------------------------------------------------------------- the gateway
@@ -178,6 +204,72 @@ def _row(role: str, content: str, **meta: Any) -> dict[str, Any]:
     return {"role": role, "content": content, "ts": _now(), "meta": meta}
 
 
+class TurnRefused(RuntimeError):
+    """What Kiro Crew raises for a turn its admission does not let start: the Crew runs all it will run at once."""
+
+
+class _Readers:
+    """Stands in for `ctx.turns.pool()`: a task is one call of the test's reader."""
+
+    def __init__(self, crew: FakeCrew) -> None:
+        self.crew = crew
+
+    async def run(self, prompt: str, **task: Any) -> SimpleNamespace:
+        crew = self.crew
+        crew.asked.append({"prompt": prompt, **task})
+        if crew.reader is None:
+            raise RuntimeError("the test scripted no reader")
+        reply = crew.reader(prompt, task["model"])
+        if isinstance(reply, BaseException):
+            raise reply
+        return SimpleNamespace(reply=reply, resume="", credits=crew.credits, turns=0, stopped="")
+
+
+class _Seam:
+    """Stands in for `ctx.turns` as the App Kit describes it: the pool of one-session tasks."""
+
+    def __init__(self, crew: FakeCrew) -> None:
+        self.crew = crew
+
+    def pool(self, width: int) -> _Readers:
+        return _Readers(self.crew)
+
+    def check_key(self, key: str) -> str:
+        return key
+
+    def has_session(self, key: str) -> bool:
+        return key in self.crew.kept
+
+
+class _KeptSeam(_Seam):
+    """…and as Kiro Crew 0.17 has it underneath: the turn of a session that is kept for its key, opened with a
+    pooled task's options, and that session's end (factory/kirocrew/turns.py: `_seam`)."""
+
+    def _manager(self) -> FakeCrew:
+        return self.crew
+
+    async def _gated_turn(self, key: str, text: str, *, agent: str, timeout_secs: float | None, cancel_ack_secs: float,
+                          open_kwargs: dict[str, Any] | None = None, observer: Any = None,
+                          controls: Any = None) -> tuple[str, None]:
+        crew = self.crew
+        opened = dict(open_kwargs or {})
+        crew.asked.append({"prompt": text, "key": key, "agent": agent, "timeout_secs": timeout_secs,
+                           "model": opened.get("model", ""), "effort": opened.get("reasoning_effort_override", ""),
+                           "work_dir": opened.get("cwd")})
+        if crew.reader is None:
+            raise RuntimeError("the test scripted no reader")
+        crew.kept.setdefault(key, []).append(text)
+        reply = crew.reader(text, opened.get("model", ""))
+        if isinstance(reply, BaseException):
+            raise reply
+        controls.credits = crew.credits
+        return reply, None
+
+    async def _end(self, sessions: FakeCrew, key: str, *, release: bool = True) -> None:
+        if sessions.kept.pop(key, None) is not None:
+            sessions.ended.append(key)
+
+
 class FakeCrew:
     APP = "agent-factory"
     SECRET = "the-secret-kiro-crew-hands-the-backend"
@@ -185,12 +277,19 @@ class FakeCrew:
     def __init__(self, cap: int = 4) -> None:
         # what a test sets
         self.scripts: dict[str, Callable[[Turn], Iterable[Step] | Step]] = {}
+        # the reader agent: (the question, the model) -> its reply, or the exception its turn ends with
+        self.reader: Callable[[str, str], str | BaseException] | None = None
+        self.granted = True                 # the owner has approved the app's permission to run agent turns
+        self.threads = True                 # this Kiro Crew keeps a session for a thread the way the app's route asks
         self.models = ["auto", "claude-opus-5.5", "claude-sonnet-5.5", "claude-haiku-5.5"]
         self.credits = 0.01                 # what a turn is metered at
         self.down = False                   # every request is answered 503
         # what a test reads
         self.turns: dict[str, int] = defaultdict(int)           # agent -> turns begun, over all of its sessions
         self.seen: dict[str, list[str]] = defaultdict(list)     # agent -> the messages it was sent, in order
+        self.asked: list[dict[str, Any]] = []                   # the readers' tasks, in order: prompt, agent, model, effort …
+        self.kept: dict[str, list[str]] = {}                    # the sessions kept for their key -> what each was sent
+        self.ended: list[str] = []                              # the kept sessions the control plane had ended, in order
         self.slots: dict[str, Slot] = {}
         self.opened: list[str] = []
         self.closed: list[str] = []
@@ -221,6 +320,11 @@ class FakeCrew:
 
     def expire_tokens(self) -> None:
         self._tokens.clear()
+
+    def app_context(self) -> SimpleNamespace:
+        """What Kiro Crew hands the app's code in its process (`ctx`), as far as the app's route reads it."""
+        seam = (_KeptSeam(self) if self.threads else _Seam(self)) if self.granted else None
+        return SimpleNamespace(name=self.APP, data_dir=settings().data_dir, sdk_level=95, turns=seam)
 
     async def lose(self, key: str) -> None:
         """The session is gone without the control plane having closed it: a person deleted it in the sidebar."""
@@ -254,6 +358,24 @@ class FakeCrew:
         @api.get("/api/models")
         async def models():
             return [{"model_name": m, "display_name": m} for m in self.models]
+
+        # the app's own route (factory/kirocrew/turns.py): the gateway says whose token the request carries
+        @api.get("/api/apps/{app}/turns")
+        async def readers(app: str):
+            ctx = self.app_context()
+            why = turns.problem(ctx)
+            return {"ok": why is None, "problem": why, "agent": turns.READER_AGENT,
+                    "threads": why is None and turns._seam(ctx) is not None}
+
+        @api.delete("/api/apps/{app}/turns/{thread}")
+        async def end(app: str, thread: str):
+            status, answer = await turns.end(self.app_context(), self.APP, thread)
+            return JSONResponse(answer, status)
+
+        @api.post("/api/apps/{app}/turns")
+        async def ask(app: str, request: Request):
+            status, answer = await turns.ask(self.app_context(), self.APP, await request.json())
+            return JSONResponse(answer, status)
 
         @api.post("/api/chat/slots")
         async def create(request: Request):

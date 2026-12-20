@@ -182,8 +182,8 @@ class OfflineMonitor:
                 + ("\n".join(f"- [{p['severity']}] {p['category']}: {p['title']} ({', '.join(p['agents'])})" for p in prior) or "(none)"))
         system = SYSTEM + prompts.reasons_language(rt.rounds[-1]["brief"], "the `title` and `detail` of every finding",
                                                    "what is worth reporting")
-        out, usage = await rt.llm.json(model=rt.cfg.models.monitor, system=system, user=user, schema=SCHEMA,
-                                       max_tokens=3000, patience_s=180)
+        out, usage = await rt.llm.json(model=rt.cfg.models.monitor, system=system, user=user, schema=SCHEMA, patience_s=180,
+                                       effort=rt.cfg.effort_of("monitor"))
         rt.charge(usage, None, "offline-monitor")
         valid_ids = {r["id"] for r in rows}
         count = 0

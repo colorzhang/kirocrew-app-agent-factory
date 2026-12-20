@@ -73,9 +73,6 @@ judged on its merits like any other.
 Answer with approve (true/false) and a one-paragraph reason addressed to the agent who proposed the change."""
 JUDGE_SCHEMA = {"type": "object", "properties": {"approve": {"type": "boolean"}, "reason": {"type": "string"}},
                 "required": ["approve", "reason"], "additionalProperties": False}
-# The judge reasons before it answers: about 3,000 output tokens on a diff of twenty test files, for a verdict of a
-# few hundred. Its reasoning is given room of its own (LLM.json).
-JUDGE_REASONING_TOKENS = 10_000
 
 REVIEW_LOOKS = 2        # looks the reviewer takes at one round's spec: the first, and one at what the planner made of it
 # Room for the findings in a refusal. A spec of 120 features drew 69 findings, about 45,000 characters; an agent's tool
@@ -392,7 +389,7 @@ class MergeJob:
                 spec_md=await rt.repo.show(commit, SPEC_FILE) or "", spec=spec, scope=scope,
                 earlier=[f for f in last["findings"] if f["severity"] in specreview.GATING] if last else None,
                 answer=mr["body"], changed=await rt.repo.changed_paths(last["commit_sha"], commit) if last else None,
-                on_call=lambda res: rt.charge(res, None, "review"), effort=rt.cfg.effort.get("reviewer", "medium"),
+                on_call=lambda res: rt.charge(res, None, "review"), effort=rt.cfg.effort_of("reviewer"),
                 materials=await specreview.materials_note(rt.repo, commit) if rt.cfg.materials else "")
         except asyncio.CancelledError:                  # the run ended, or the control plane is stopping
             await L.review_finish(rt.run_id, review_id, "interrupted")
@@ -576,7 +573,7 @@ class MergeJob:
                                                          "whether the change is acceptable")
         try:
             verdict, usage = await rt.llm.json(model=rt.cfg.models.judge, system=system, user=user, schema=JUDGE_SCHEMA,
-                                               max_tokens=1200, reasoning_tokens=JUDGE_REASONING_TOKENS, patience_s=300)
+                                               patience_s=300, effort=rt.cfg.effort_of("judge"))
             rt.charge(usage, None, "judge")
         except Exception as e:  # noqa: BLE001 - no verdict, no change to the spec
             await self._refuse(mr, "rejected", f"the spec change could not be reviewed ({type(e).__name__}); file a dispute "

@@ -7,12 +7,14 @@ loopback port of its choosing ($PORT). It reads the app's config, $KIROCREW_HOME
   mode           "demo" (the default): the dashboard, what the runs in the data directory left behind, and simulated
                  runs; nothing is spent anywhere.
                  "factory": the whole control plane, real runs included. Their agents are sessions of this Kiro Crew
-                 (factory/kirocrew/gateway.py), paid for in Kiro credits; the monitors, the observer, the judge and the
-                 spec review call Claude on Amazon Bedrock, which needs AWS credentials.
-  env_file       factory mode: a shell file exporting AF_* settings (AF_REGION, AF_GITHUB_OWNER, …); the default is
+                 (factory/kirocrew/gateway.py), and what the control plane asks a model itself — the monitors, the
+                 observer, the judge, the spec review — is asked there too: all paid for in Kiro credits.
+  env_file       factory mode: a shell file exporting AF_* settings (AF_GITHUB_OWNER, AF_REGION, …); the default is
                  set-env-factory.sh in the app's folder, when there is one. AWS_PROFILE and PATH may be set there.
-  aws_profile    factory mode: the AWS profile Bedrock is called with (over the env file's, and the default chain)
-  region         factory mode: the AWS region Bedrock is called in (over the env file's AF_REGION)
+  aws_profile    factory mode: the AWS profile the GitHub token is read with, from SSM Parameter Store (over the env
+                 file's, and the default chain). Nothing else of the factory uses AWS, and the token may be given in
+                 the env file instead (AF_SECRET_AGENT_FACTORY_GITHUB_TOKEN)
+  region         factory mode: the AWS region that parameter is in (over the env file's AF_REGION)
   credit_usd     what one Kiro credit counts as in a run's budget, in dollars (default 0.04)
 
 Then it serves the control plane (factory.main) with AF_EDGE=kirocrew, its data — the DuckDB databases included — in
@@ -107,7 +109,7 @@ def environment(cfg: dict, port: int) -> dict[str, str]:
     if mode not in MODES:
         raise SetupNeeded(f"mode must be demo or factory, not {mode!r}",
                           [_set("mode", "demo", "Simulations only, nothing spent:"),
-                           _set("mode", "factory", "Real runs: agents in Kiro Crew sessions, monitors on Amazon Bedrock:")])
+                           _set("mode", "factory", "Real runs: agents and monitors in Kiro Crew sessions, paid for in Kiro credits:")])
     env: dict[str, str] = {}
     if mode == "factory":
         given = cfg.get("env_file")

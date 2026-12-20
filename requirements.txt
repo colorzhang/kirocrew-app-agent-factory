@@ -6,8 +6,8 @@
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2.7
+# reads the GitHub token (and, behind CloudFront, the dashboard's password) from SSM Parameter Store (factory/config.py)
 boto3>=1.44
-anthropic[bedrock]>=2.8
 httpx>=0.27
 duckdb>=2.0.1,<3
 pyyaml>=6

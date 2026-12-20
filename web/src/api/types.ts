@@ -31,7 +31,7 @@ export const DEFAULT_CONTEXT_WINDOW = 1_000_000;
 
 export interface RunConfig {
   team_size: number;                       // helpers (real runs: 1 … MAX_HELPERS); the lead is extra
-  // lead / helper / planner: Kiro Crew model names ("claude-opus-5.5", "auto" …); the others: Bedrock ids (the keys of SystemStatus.prices)
+  // Kiro Crew model names ("claude-opus-5.5", "auto" …); `monitor` is the real-time and the offline monitor's
   models: { lead: string; helper: string; planner: string; reviewer: string; monitor: string; observer: string; judge: string };
   budget_usd: number;
   max_hours: number;
@@ -45,7 +45,7 @@ export interface RunConfig {
   gate_batch: number;
   team_db_max_bytes: number;
   gate_timeout_s: number;
-  effort: Record<string, string>;          // role -> thinking effort
+  effort: Record<string, string>;          // role -> thinking effort (low … max) of what the control plane asks a model itself: monitor, observer, judge, reviewer
   sim_speed?: number;                      // simulations only: run time advances this many times faster than the wall clock
   // Runs from before the Kiro Crew sessions (and simulations) may still carry these. Nothing reads them.
   memory_mib?: number;
@@ -79,8 +79,8 @@ export interface Run {
 export interface Counters {
   // cumulative
   tool_calls: number; llm_calls: number;
-  tokens_in: number; tokens_out: number; cache_read: number; cache_write: number; cost_usd: number;   // tokens: the Bedrock calls only (monitors, observer, judge, spec review)
-  credits: number;                         // Kiro credits the agents used
+  tokens_in: number; tokens_out: number; cache_read: number; cache_write: number; cost_usd: number;   // tokens: 0, but for runs from when the control plane's own questions were asked on Amazon Bedrock
+  credits: number;                         // Kiro credits used: the agents' turns, and the control plane's own questions
   sql_reads: number; sql_writes: number; sql_ddl: number;
   git_pushes: number; git_fetches: number; commits: number; loc_added: number; loc_deleted: number;
   mrs_opened: number; mrs_merged: number; mrs_rejected: number; mrs_conflict: number;
@@ -366,7 +366,8 @@ export interface AgentSessionData {
 
 /**
  * `llm.call`. An agent's call goes through Kiro Crew, which meters credits: its token fields are 0, `credits` is set
- * and cost = credits × the configured rate. Monitor, observer, judge and review calls are Bedrock: tokens and USD.
+ * and cost = credits × the configured rate; so do the control plane's own questions (the monitors, the observer, the
+ * judge, the review). Token counts are found only in runs from when those were asked on Amazon Bedrock.
  */
 export interface LlmCallData {
   in: number; out: number; cache_read: number; cache_write: number;
@@ -498,10 +499,10 @@ export interface SystemStatus {
     models: string[];                      // model names the gateway offers
     credit_usd: number;                    // what one Kiro credit counts as in budgets
     problem: string | null;                // why it is not available
+    monitor_kept: boolean;                 // the real-time monitor's verdicts come from sessions that are kept (false: a session each, slow)
   };
   database: { file: string; ok: boolean };   // the control plane's DuckDB file
   github: { owner: string; token_present: boolean; login: string | null };
-  prices: Record<string, [number, number, number, number]>;   // model -> [input, cache write, cache read, output] USD/MTok
   // properties of the session boundary; ok = false is one it does not have (no network isolation, no write confinement)
   posture: { label: string; ok: boolean; detail: string; label_en?: string; detail_en?: string }[];
 }

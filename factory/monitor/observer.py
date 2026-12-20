@@ -129,6 +129,9 @@ class Observer:
         self._schema_dirty = True
         self._data_dirty = True
         self._task: asyncio.Task | None = None
+        # A digest pass under way. It is a task of its own: a pass takes a model's turn (tens of seconds, as a reader's
+        # turn in Kiro Crew), and the team's tables are read every few seconds meanwhile.
+        self._digesting: asyncio.Task | None = None
         self._last_digest = 0.0
         self._digest_cursor = 0
         self._recent: dict[str, list[str]] = {}
@@ -142,13 +145,14 @@ class Observer:
 
     async def stop(self, final: bool = False) -> None:
         """`final`: the run is over — read the team's tables one last time, so the dashboard keeps what they held."""
-        if self._task is not None:
-            self._task.cancel()
-            try:
-                await self._task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
-            self._task = None
+        for task in (self._task, self._digesting):
+            if task is not None:
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
+        self._task = self._digesting = None
         try:
             if final and self.rt.teamdb is not None:
                 if self._schema_dirty:
@@ -192,9 +196,10 @@ class Observer:
                         idle_refresh = time.monotonic()
                         await self._refresh()
                 every = DIGEST_S.get(self.rt.status)
-                if every is not None and time.monotonic() - self._last_digest > every:
+                if every is not None and time.monotonic() - self._last_digest > every and (
+                        self._digesting is None or self._digesting.done()):
                     self._last_digest = time.monotonic()
-                    await self._digests()
+                    self._digesting = asyncio.create_task(self._digest_pass(), name=f"digests-{self.rt.run_id}")
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001 - the observer is a spectator: its failures never touch the run
@@ -232,7 +237,7 @@ class Observer:
         for attempt in range(2):
             try:
                 mapping, usage = await rt.llm.json(model=rt.cfg.models.observer, system=LENS_SYSTEM, user=user,
-                                                   schema=LENS_SCHEMA, max_tokens=4000, patience_s=90)
+                                                   schema=LENS_SCHEMA, patience_s=90, effort=rt.cfg.effort_of("observer"))
                 rt.charge(usage, None, "observer")
             except Exception as e:  # noqa: BLE001
                 log.warning("observer could not read the schema of %s: %s", rt.run_id, e)
@@ -339,6 +344,14 @@ class Observer:
         rt.focus.set_lens(focus)
 
     # ------------------------------------------------------------------ digests
+    async def _digest_pass(self) -> None:
+        try:
+            await self._digests()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - the observer is a spectator: its failures never touch the run
+            log.exception("digest pass failed for %s", self.rt.run_id)
+
     async def _digests(self) -> None:
         rt = self.rt
         rows = await rt.core.db.fetch(
@@ -368,7 +381,7 @@ class Observer:
             return
         try:
             out, usage = await rt.llm.json(model=rt.cfg.models.observer, system=DIGEST_SYSTEM, user="\n\n".join(blocks)[:60000],
-                                           schema=DIGEST_SCHEMA, max_tokens=60 * len(blocks) + 200, patience_s=45)
+                                           schema=DIGEST_SCHEMA, patience_s=90, effort=rt.cfg.effort_of("observer"))
             rt.charge(usage, None, "observer")
         except Exception as e:  # noqa: BLE001
             log.debug("digest pass failed: %s", e)

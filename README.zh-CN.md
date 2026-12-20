@@ -57,14 +57,21 @@ kirocrew app disable agent-factory && kirocrew app enable agent-factory   # 改�
 
 | 配置项 | 含义 |
 | --- | --- |
-| `mode` | `demo`（默认）：大屏、已有运行的历史（只读）和模拟运行，不花钱。`factory`：真实运行——agent 花 Kiro credits，监控、观察者和规格评审调 Amazon Bedrock（要 AWS 凭证） |
-| `aws_profile` | 调 Bedrock（和读 SSM 里的 GitHub 令牌）用的 AWS profile |
-| `region` | 调 Bedrock 的区域（默认 `us-west-2`） |
+| `mode` | `demo`（默认）：大屏、已有运行的历史（只读）和模拟运行，不花钱。`factory`：真实运行——agent 和控制面自己问模型的事（两个监控、观察者、规格裁判、规格评审）都跑在 Kiro Crew 里，花 Kiro credits |
+| `aws_profile` | 读 SSM 里的 GitHub 令牌用的 AWS profile。工厂别的地方不用 AWS：不往 GitHub 发布就不需要它 |
+| `region` | 那个 SSM 参数所在的区域（默认 `us-west-2`） |
 | `env_file` | 导出 `AF_*` 设置的 shell 文件，默认是 app 目录里的 `set-env-factory.sh` |
 | `credit_usd` | 一个 Kiro credit 在运行预算里算多少美元（默认 0.04） |
 
 **模型**：agent 用 Kiro Crew 网关上的模型，按 Kiro credits 计——默认 lead / planner = `claude-opus-5.5`，helper = `claude-sonnet-5.5`，新建运行时可换。
-监控与观察者（Haiku 5.5）、规格评审与裁判（Fable 5.2）走 Amazon Bedrock，按 token 计。
+控制面自己问模型的事也在 Kiro Crew 里问，问的是没有工具的 agent，同样按 credits 计：
+
+- 观察者和离线监控（`claude-haiku-5.5`）、规格评审与裁判（`claude-opus-5.5`）：每个问题是 `agent-factory-reader` 的一个回合，会话用完即毁。
+- 实时监控（`claude-haiku-5.5`）：每个工具调用都等它的裁决，所以每个在干活的 agent 有一个常驻的 `agent-factory-monitor` 会话——
+  agent 的回合开始前打开，agent 等待时结束——裁决几秒就到，不用每次等一个会话启动（十几秒）。
+
+常驻会话是按 Kiro Crew 0.17 内部的做法开的（App Kit 还没有能指定模型、报出费用、能结束的常驻会话接口）。换了做法的 Kiro Crew 上，
+实时监控退回每次裁决新开一个会话：其余照旧，只是每次十几秒，运行明显变慢；大屏「安全」页的边界清单会写明是哪一种。
 
 **给别的机器安装**：`scripts/kirocrew-app.sh pack` 打出 `dist/agent-factory-<版本>.tar.gz`，对方解包后 `kirocrew app install ./agent-factory-<版本>`
 （要有 `git`、`bash`、`curl`，不需要这份检出和 Node）。`pack demo` 连同这里已结束的运行一起打包，对方在 demo 模式下只读回放——
@@ -123,6 +130,8 @@ agent 的工作区里没有它：
 aws ssm put-parameter --region us-west-2 --name /agent-factory/github/token --type SecureString --overwrite --value 'ghp_…'
 ```
 
+不用 AWS 的话，把它写进 `env_file`：`export AF_SECRET_AGENT_FACTORY_GITHUB_TOKEN='ghp_…'`。
+
 需要 classic PAT 的 `repo` 权限，或 fine-grained PAT（All repositories；Administration / Contents / Pull requests / Commit statuses 读写）。
 写入后 5 分钟内，进行中的运行自动建仓库并开始推送；已结束的运行用 `python -m factory publish <run-id>`。没有令牌时一切照常在控制面的
 镜像（`data/repos/`）上进行，只是不对外发布。
@@ -132,10 +141,9 @@ aws ssm put-parameter --region us-west-2 --name /agent-factory/github/token --ty
 ## 运维
 
 ```bash
-# 这三条直接打开控制库：先停掉控制面（app：停用；独立：./stop-factory.sh）
+# 这两条直接打开控制库：先停掉控制面（app：停用；独立：./stop-factory.sh）
 # app 的数据：前面加 AF_DATA_DIR=~/.kiro/crew/apps/agent-factory/data；独立的控制面：先 source set-env-factory.sh
 python -m factory publish <run-id>                  # 把一次运行的仓库推到 GitHub
-python -m factory review <run-id> [--round N]       # 在运行之外把某一轮的规格再对抗评审一遍（不写回运行）
 python -m factory db import <postgres-url>          # 一次性：导入 0.2.0 及更早版本放在 Postgres 里的历史
 
 python -m factory snapshot <dir>                    # 把已结束的运行拷成一个数据目录（读的是拷贝，控制面不用停）
@@ -201,8 +209,11 @@ tests/          全流程测试：替身 Kiro Crew 网关 + 脚本化模型
 
 ## 成本
 
-- 每次运行有硬预算（美元；agent 的 credits 按 `credit_usd` 折算，Bedrock 上的调用按 token 计）和时长上限，到线即停，大屏「经济」页实时显示。
-- 实时监控每个工具调用一次 Haiku 5.5（约 $0.0002）；规格对抗评审小规格一遍 $0.1–0.35，几十条验收项一遍约 $2.6–5.3，一轮最多两遍。
+- 每次运行有硬预算（美元；Kiro Crew 里的回合按 `credit_usd` 折算 credits）和时长上限，到线即停，大屏「经济」页实时显示。
+- 实时监控每个工具调用问一次 Haiku 5.5：真实运行里实测约 0.005 credits（按 $0.04 折算约 $0.0002），中位 3.9 秒——agent 的上一次调用
+  在 5 秒之内的约 1.5 秒，隔得更久的约 4 秒：会话到模型的连接空闲 5 秒就断，要重新建立。agent 每次从等待里被叫起来，
+  另有一次打开监控会话的提问。规格对抗评审一轮最多两遍，按 Kiro credits 计；此前在 Bedrock 上（Fable 5.2）小规格一遍 $0.1–0.35，
+  几十条验收项一遍约 $2.6–5.3。
 - 0.2.0 留在 AWS 上的栈（CloudFront、EC2，以及不再使用的 RDS 和 MicroVM 网络资源）删除之前照常计费。
 
 ## 许可证

@@ -16,6 +16,11 @@ What the gateway does and this module relies on (Kiro Crew 0.15):
     unattended turns included;
   - a turn is metered in credits, not tokens, and is on record when it has ended;
   - a turn asked to stop ends by itself; asked again while it has not, the gateway ends it for good.
+
+What the control plane asks a model itself is not a chat session: each question is one turn of the reader agent
+(agents/reader.json), on a session the gateway makes for it and ends with it — or, in a thread, the next turn of the
+monitor agent (agents/monitor.json) on a session the gateway keeps for that thread. Those are run by the app's own
+route inside the gateway (factory/kirocrew/turns.py), which this module calls like the rest, with the app's token.
 """
 from __future__ import annotations
 
@@ -30,7 +35,14 @@ import httpx
 log = logging.getLogger("factory.crew")
 
 WORKER_AGENT = "agent-factory-worker"       # agents/worker.json: the spec every agent session runs
+READER_AGENT = "agent-factory-reader"       # agents/reader.json: what answers the control plane's own questions
 PAGE = 500                                  # rows the gateway hands out per request, at most
+# A question's request is answered when its turn has ended. Its turn's time starts once it has a session, so the
+# request is given this much longer: the wait for a place among the app's turns, and the session's start.
+ASK_GRACE_S = 120.0
+NO_READERS = ("this Kiro Crew does not serve the app's route for the control plane's own questions "
+              "(factory/kirocrew/turns.py): update the app (scripts/kirocrew-app.sh update), approve its permissions on "
+              "its page in Kiro Crew, then disable and enable it")
 
 
 class CrewError(Exception):
@@ -90,14 +102,18 @@ class CrewGateway:
             self._token_until = time.monotonic() + max(5.0, float(data.get("expires_in") or 60) - 30.0)
             return self._token
 
-    async def _call(self, method: str, path: str, body: dict[str, Any] | None = None, **params: Any) -> Any:
+    async def _call(self, method: str, path: str, body: dict[str, Any] | None = None, *, patience_s: float | None = None,
+                    **params: Any) -> Any:
+        """`patience_s`: how long the answer may take, when that is longer than a request's usual minute."""
         if not self.available:
             raise CrewError(self.problem or "no gateway")
+        timeout = httpx.USE_CLIENT_DEFAULT if patience_s is None else httpx.Timeout(patience_s, connect=10.0)
         stale: str | None = None
         for attempt in (0, 1):
             token = await self._sign_in(stale)
             try:
-                r = await self._http.request(method, self.origin + path, params={**params, "token": token}, json=body)
+                r = await self._http.request(method, self.origin + path, params={**params, "token": token}, json=body,
+                                             timeout=timeout)
             except httpx.HTTPError as e:
                 raise CrewError(f"{method} {path}: the Kiro Crew gateway did not answer: {type(e).__name__}: {e}") from e
             if r.status_code in (401, 403) and attempt == 0:
@@ -189,10 +205,49 @@ class CrewGateway:
         rows = d if isinstance(d, list) else d.get("models") or []
         return [str(m["model_name"]) for m in rows if isinstance(m, dict) and m.get("model_name")]
 
+    # ------------------------------------------------------------------ the control plane's own questions
+    async def ask(self, prompt: str, model: str, effort: str, timeout_s: float, thread: str = "") -> dict[str, Any]:
+        """One turn of the reader agent on `prompt`, in a session of its own that is gone when it has answered:
+        {reply, credits}. `effort` is "" for the model's own; a turn that has not ended after `timeout_s` is stopped.
+        With `thread`, the next turn of the monitor agent on the session Kiro Crew keeps under that name instead,
+        opened at `model` and `effort` when this turn is its first: {reply, credits, fresh}. `fresh`: the session
+        began with this turn, so it remembers nothing of the thread.
+        Raises CrewError with the status the app's route answered: 409 Kiro Crew refuses to run the agent, 501 it
+        keeps no session for a thread, 502 the turn failed, 503 no turn can be run now, 504 the turn outlasted
+        `timeout_s` (0: the gateway did not answer)."""
+        body = {"prompt": prompt, "model": model, "effort": effort, "timeout_s": timeout_s, **({"thread": thread} if thread else {})}
+        try:
+            return await self._call("POST", f"/api/apps/{self.app}/turns", patience_s=timeout_s + ASK_GRACE_S, body=body)
+        except SessionGone:
+            raise CrewError(NO_READERS, 404) from None
 
-def boundary(problem: str | None) -> list[dict[str, Any]]:
+    async def end_thread(self, thread: str) -> None:
+        """End the session Kiro Crew keeps for `thread`, if it keeps one. Never raises: a session that could not be
+        ended goes when it has been idle for the gateway's session timeout."""
+        try:
+            await self._call("DELETE", f"/api/apps/{self.app}/turns/{thread}")
+        except CrewError as e:
+            log.warning("ending the session of thread %s failed: %s", thread, e)
+
+    async def readers(self) -> dict[str, Any]:
+        """Whether a question can be asked from here: {problem: why not, or None; threads: the gateway keeps a session
+        for a thread, which is what the real-time monitor's verdicts are fast on}."""
+        if not self.available:
+            return {"problem": self.problem, "threads": False}
+        try:
+            state = await self._call("GET", f"/api/apps/{self.app}/turns")
+        except SessionGone:
+            return {"problem": NO_READERS, "threads": False}
+        except CrewError as e:
+            return {"problem": str(e), "threads": False}
+        problem = None if state.get("ok") else str(state.get("problem") or "the gateway runs no turns for the app")
+        return {"problem": problem, "threads": problem is None and bool(state.get("threads"))}
+
+
+def boundary(problem: str | None, kept: bool = True) -> list[dict[str, Any]]:
     """What stands around an agent's session, and what does not, as the dashboard lists it (`ok` false: not in place,
-    by the nature of a session). `problem`: why this control plane cannot open sessions, when it cannot."""
+    by the nature of a session). `problem`: why this control plane cannot open sessions, when it cannot. `kept`: the
+    real-time monitor's verdicts come from sessions Kiro Crew keeps (factory/kirocrew/turns.py)."""
     return [
         {"label": "每个 agent 一个 Kiro Crew session", "label_en": "One Kiro Crew session per agent", "ok": problem is None,
          "detail": problem or "工厂以 app 的身份打开和驱动这些会话，用完不关：它们留在 Kiro Crew 的侧栏里，随时可以点开看",
@@ -205,6 +260,14 @@ def boundary(problem: str | None) -> list[dict[str, Any]]:
          "detail_en": "The agent spec's preToolUse hook hands every call to the real-time monitor; with no control plane or "
                       "no answer the call is refused. Kiro Crew runs a call whose hook crashed or timed out, so the script "
                       "refuses within its own time limit first"},
+        {"label": "实时监控的裁决来自常驻会话", "label_en": "The real-time monitor answers from sessions that are kept",
+         "ok": kept,
+         "detail": "每个在干活的 agent 有一个监控会话，裁决几秒就到；agent 等待时会话结束" if kept else
+                   "这个 Kiro Crew 不按 app 需要的方式保留会话：每次裁决新开一个会话，要十几秒，运行会明显变慢；其余不变",
+         "detail_en": "Each agent at work has a monitor session of its own and a verdict takes a few seconds; the "
+                      "session ends when the agent waits" if kept else
+                      "This Kiro Crew does not keep a session the way the app asks for one: every verdict opens a session "
+                      "of its own, which takes ten seconds and more and slows a run down noticeably; nothing else changes"},
         {"label": "网络隔离", "label_en": "Network isolation", "ok": False,
          "detail": "没有。会话跑在这台机器上，有网络；把数据送到 origin 以外的地方，靠监控拦，不靠网络拦",
          "detail_en": "None. Sessions run on this machine, which has a network; sending data anywhere but origin is stopped "

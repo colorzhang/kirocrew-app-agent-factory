@@ -620,7 +620,9 @@ async def test_a_run_the_gateway_cannot_carry_is_refused_before_anything_is_star
     await plane.orch._may_start(RunConfig(models=Models(lead="global.anthropic.claude-opus-5-5")), 3)
     status = await plane.orch.system_status()
     assert status["sessions"]["available"] and status["sessions"]["models"] == crew.models
-    assert [p["ok"] for p in status["posture"]] == [True, True, False, False, False, True]
+    # what a session's boundary has and has not; the monitor's verdicts come from sessions that are kept
+    assert status["sessions"]["monitor_kept"] is True
+    assert [p["ok"] for p in status["posture"]] == [True, True, True, False, False, False, True]
 
     # a control plane that is not a Kiro Crew app backend starts no run, and says why
     alone = Orchestrator(plane.core, llm=ScriptedModel())

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { api, type NewRunBody } from '../../api/client';
 import { MAX_HELPERS, type RunConfig } from '../../api/types';
@@ -6,15 +6,13 @@ import { Card } from '../../components/Card';
 import { Confirm } from '../../components/Confirm';
 import { Icon } from '../../components/Icon';
 import { useT } from '../../i18n';
-import { fmtUsd, shortModel } from '../../lib/format';
+import { fmtUsd } from '../../lib/format';
 import { runPath } from '../../layout/nav';
 import s from './runs.module.css';
 
 type ModelRole = keyof RunConfig['models'];
 const MAIN_ROLES: ModelRole[] = ['lead', 'helper'];
 const MORE_ROLES: ModelRole[] = ['planner', 'reviewer', 'monitor', 'observer', 'judge'];
-/** Roles that run in Kiro Crew sessions and take Kiro Crew model names; the others take Bedrock ids. */
-const SESSION_ROLES: Partial<Record<ModelRole, true>> = { lead: true, helper: true, planner: true };
 const DEFAULT_HELPERS = 3;
 const REVIEW_MODES: readonly RunConfig['spec_review'][] = ['gate', 'advise', 'off'];
 
@@ -62,20 +60,14 @@ export function NewRunForm() {
   const navigate = useNavigate();
   const [f, setF] = useState<FormState>(INITIAL);
   const [sessionModels, setSessionModels] = useState<string[]>([]);
-  const [bedrockModels, setBedrockModels] = useState<string[]>([]);
   const [more, setMore] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [touched, setTouched] = useState(false);
-  const listId = useId();
 
-  // Models the Kiro Crew gateway offers (lead, helper, planner) and Bedrock ids the deployment has prices for (the
-  // rest); when /api/system is unavailable the fields stay free-text.
+  // Models the Kiro Crew gateway offers: every role runs on one. When /api/system is unavailable the fields stay free-text.
   useEffect(() => {
     const ctl = new AbortController();
-    api.system(ctl.signal).then((sys) => {
-      setSessionModels(sys.sessions.models);
-      setBedrockModels(Object.keys(sys.prices));
-    }, () => {});
+    api.system(ctl.signal).then((sys) => setSessionModels(sys.sessions.models), () => {});
     return () => ctl.abort();
   }, []);
 
@@ -99,18 +91,17 @@ export function NewRunForm() {
 
   const modelField = (role: ModelRole) => {
     const value = f.models[role];
-    const session = SESSION_ROLES[role] === true;
     return (
       <label key={role} className={s.field}>
         <span className="label">{t(`runs.form.${role}`)}</span>
-        {session && sessionModels.length > 0 ? (
+        {sessionModels.length > 0 ? (
           <select className="af-select mono" value={value} onChange={(e) => setModel(role, e.target.value)}>
             {/* the default stays selectable even when the gateway does not list it */}
             {(sessionModels.includes(value) ? sessionModels : [value, ...sessionModels]).map((m) => <option key={m} value={m}>{m || t('runs.form.modelDefault')}</option>)}
           </select>
         ) : (
           <input
-            className="af-input mono" list={session ? undefined : listId} value={value} placeholder={t('runs.form.modelDefault')}
+            className="af-input mono" value={value} placeholder={t('runs.form.modelDefault')}
             onChange={(e) => setModel(role, e.target.value)} spellCheck={false}
           />
         )}
@@ -155,7 +146,6 @@ export function NewRunForm() {
           <button type="button" className={s.moreBtn} onClick={() => setMore((m) => !m)}>
             <Icon name={more ? 'chevronDown' : 'chevronRight'} size={12} />{t('runs.form.advanced')}
           </button>
-          <datalist id={listId}>{bedrockModels.map((m) => <option key={m} value={m}>{shortModel(m)}</option>)}</datalist>
           <p className={s.note}>{t('runs.form.modelsNote')}</p>
         </fieldset>
 

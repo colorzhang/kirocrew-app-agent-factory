@@ -370,6 +370,7 @@ class AgentSession:
         self.rt.orch.sessions.pop(key, None)
         self.slot = None
         await self.save()
+        await self.rt.monitor.rest(self.agent_id)
         await self.rt.core.ledger.agent_vm(self.rt.run_id, self.agent_id, key, "TERMINATED")
 
     # ------------------------------------------------------------------ the agent's work, turn by turn
@@ -466,7 +467,16 @@ class AgentSession:
             await self.save_notices()
         await self.crew.send(self.slot, self.outgoing["text"])
         self._kinds, self._commands, self._effects, self._slept = [], [], 0, 0.0
+        rt.spawn(self._warm())
         rt.emit("agent.activity", {"activity": "think", "detail": None}, self.agent_id)
+
+    async def _warm(self) -> None:
+        """A turn has been asked for, and it will make calls: the monitor's conversations about this agent are opened
+        ahead of them (a session takes ten seconds and more to start, the agent's first call rarely comes sooner)."""
+        rt = self.rt
+        for res in await rt.monitor.warm(self.agent_id, self.role, list(self.recent), rt.rounds[-1]["brief"],
+                                         operator=self._told() + await rt.rulings(), workspace=str(self.place.root)):
+            rt.charge(res, None, "monitor")
 
     async def _delivered(self) -> None:
         """The message that was sent is in the conversation: its turn has begun."""
@@ -557,6 +567,7 @@ class AgentSession:
         limit = heartbeat_s(rt.cfg)
         until = None if limit is None else time.monotonic() + limit
         self.waiting = True
+        rt.spawn(rt.monitor.rest(self.agent_id))        # no call to judge until it is called: the monitor's sessions go
         rt.emit("agent.activity", {"activity": "idle", "detail": self.looks.describe()}, self.agent_id)
         try:
             while not (self.notices or self.stopped):

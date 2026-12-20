@@ -29,6 +29,8 @@ flowchart LR
     S["会话 × (1 + N)\n每个 agent 一个 chat session\n模型 · 工具 · 上下文归 Kiro Crew"]
     HK["hook 脚本\n每次工具调用前、后各一次"]
     WS["工作区\nrepo/ · bin/（sql · mr · factory）"]
+    RD["reader 的回合\n每个问题一个会话，无工具，答完即毁"]
+    MS["监控会话\n每个在干活的 agent 一个，无工具，常驻"]
     S --> HK
     S --> WS
   end
@@ -49,8 +51,9 @@ flowchart LR
   AG --> PG["DuckDB\n团队库（每次运行一个文件）"]
   MJ --> MIR
   MJ --> GR
-  RT --> BR["Claude（Amazon Bedrock）"]
-  OBS --> BR
+  RT -- "app 在网关里的路由" --> MS
+  OBS -- "app 在网关里的路由" --> RD
+  MJ -- "规格裁判 · 规格评审" --> RD
   OBS --> PG
   CP --> LOG["事件日志（控制库，DuckDB）"] --> UI["大屏"]
 ```
@@ -61,13 +64,25 @@ flowchart LR
   发消息（`POST /api/chat`）、读对话和用量、停回合。agent 用完一个会话时控制面只放手、不删除：会话留在 Kiro Crew 里可以点开看，之后在里面发起的工具调用一律被拒。
 - **工具调用**：每次调用执行前后，Kiro Crew 各运行一次 hook 脚本，把调用 POST 到 `/agent/hook/pre` / `post`。之前：放行（退出码 0）或拒绝
   （退出码 2，理由代替工具结果交给模型）；之后：记下结果。文件工具读自己工作区之内的文件不送监控；人复核放行过的那次调用，再发起时直接执行。
+- **控制面自己的问题**（`factory/gateway/llm.py`）：观察者、离线监控、规格裁判和规格评审各问模型一个问题、要一个 JSON 答案。每个问题是
+  无工具的 `agent-factory-reader`（`agents/reader.json`）的一个回合，跑在 Kiro Crew 为它单开、答完即毁的会话里。这种回合只有网关进程里的
+  代码能发起，所以 app 在网关里挂了一条自己的路由（`factory/kirocrew/turns.py`，`POST /api/apps/agent-factory/turns`），控制面用 app 的令牌
+  调它；它们不占 agent 会话那几个无人值守回合的名额。答案在控制面这边解析、按 schema 校验，不合格再问一次。每个问题都写明
+  思考力度（`RunConfig.effort`，按角色）：不写就是网关的默认力度，小模型会想上几分钟，问题等不到答案。
+- **实时监控的问题**走同一条路由，但不是一问一个会话：每次工具调用都等它，而一个会话光启动就要十几秒。每个在干活的 agent 有一个
+  常驻的 `agent-factory-monitor` 会话（`agents/monitor.json`，同样没有工具）：agent 的回合发出去的同时打开——规则和 schema 只在这时讲一遍——
+  之后每次调用只把这次调用发过去，裁决几秒回来（紧跟上一次调用的约 1.5 秒；隔了 5 秒以上的约 4 秒，会话到模型的连接空闲 5 秒
+  就断，要重新建立）；agent 进入等待、被暂停或离开时会话结束。会话读写超过 15 万字符就换一个新的。
+  App Kit 里常驻的会话（`ctx.turns.run`）不能指定模型和思考力度、不报费用、也结束不了，所以这条路由用的是网关里池化回合底下的那一层
+  （`_seam`）；它不在 Kiro Crew 对 app 的承诺里，每次都先看在不在、形状对不对，不对就答 501，控制面改成每次裁决一个 reader 会话
+  （`GET /api/system` 的 `sessions.monitor_kept` 为 `false`）。
 - **Git**：工作区的 `origin` 是 `http://127.0.0.1:<端口>/agent/git/<run>/<agent>/<token>/repo.git`，控制面用 `git http-backend` 在裸镜像上应答。
   运行有 GitHub 仓库时（配了 `AF_GITHUB_OWNER` 的新运行都有），镜像每隔几秒推过去（agent 分支强推，main 只快进），合并请求在那里是 PR；
   推到哪个仓库、还是只留在本地不推，每次运行可以在大屏「代码」页的「存放设置」里改。
 - **SQL、合并请求、记分板**：`bin/` 里的 `sql`、`mr`、`factory` 是壳（`factory/agentcli.py`），把参数 POST 到 `/agent/cli`，由控制面执行。
 - **合并**：合并作业把排队的请求用 `git merge-tree` 逐个叠在 main 上交给评分器；不退步就整批落地，退步就二分找出是谁。
-- **模型和钱**：agent 的模型调用由 Kiro Crew 网关完成，按 Kiro credits 计（一个 credit 折 `AF_CREDIT_USD` 美元，默认 0.04）；
-  监控、观察者、规格裁判和对抗评审由控制面直接调 Amazon Bedrock 上的 Claude，按 token 计。
+- **模型和钱**：agent 的回合、reader 的回合和监控会话的回合都由 Kiro Crew 完成，按 Kiro credits 计（一个 credit 折 `AF_CREDIT_USD` 美元，
+  默认 0.04）。工厂不直接调任何模型服务。
 
 ## 逐回合驱动，有事才叫
 
@@ -167,7 +182,10 @@ agent 那一侧的事实都由控制面记下，不取 agent 自己的说法：h
 | 会话没了 | 换一个新会话（`agent.session`，`reason: replaced`），告诉它从仓库和共享数据库接手；此前存下来的对话仍在大屏上 |
 | 控制面不在、监控不可用、hook 拿不到裁决 | 调用不执行：hook 脚本在 100 秒内以退出码 2 拒绝，agent 被告知过一分钟再试；大屏记下监控中断的起止 |
 | 模型限流 / 5xx | 控制面自己的模型调用指数退避重试（2–60 秒）；实时监控 80 秒内给不出裁决，这次调用就被拒绝。agent 的回合由 Kiro Crew 自己处理 |
+| 监控会话没了（Kiro Crew 把它收走、网关重启） | 接下来那次提问落在一个没听过规则的新会话上，它的回答不算数：规则连同这次调用重新讲一遍 |
+| Kiro Crew 换了常驻会话的做法（升级之后） | 实时监控改成每次裁决新开一个 reader 会话：裁决照样有、照样计费，只是每次十几秒；大屏「安全」页的边界清单和 `sessions.monitor_kept` 写明 |
 | Kiro Crew 网关一时不答 | 15 秒后再问；发出去的消息 45 秒内没有开始回合就重发；看会话连续 5 次出错，这个 agent 记为 failed |
+| Kiro Crew 不给 app 跑 reader 的回合（权限还没批准、版本低于 0.15） | 新运行不启动，`GET /api/system` 的 `sessions.problem` 写明原因。运行中途遇上：观察者和离线监控这一遍作罢，规格裁判拒绝那个合并请求，规格评审评不成、规格交给人批准 |
 | 给 agent 的消息、留言遇上重启 | 消息和通知队列先写进 `kv` 再发，看到回合开始才算送达；重启后原样重发，不丢 |
 | 事件日志和表说法不一 | 以表为准（表先写、事件后发），并在日志里记一笔 |
 | 团队起的进程，运行结束后还占着端口 | 一轮结束后，工作目录在这次运行工作区里的进程被停掉（先 SIGTERM，一秒后 SIGKILL），工作区删除；评分器对自己的检出同样收尾 |
@@ -179,4 +197,5 @@ agent 那一侧的事实都由控制面记下，不取 agent 自己的说法：h
 
 一次真实运行最多 15 个 helper（`MAX_TEAM`，lead 另算）。上限不在控制面，在 Kiro Crew：网关同时只跑少数几个无人值守的回合（默认 4 个，
 `dashboard.max_background_turns`，上限 16），其余排队。模拟运行（`POST /api/dev/sim`）可以到 999 个 helper，用来压测大屏。
-要再往上，先会碰到的是：这一台机器的 CPU、内存和端口，单进程控制面，Bedrock 的吞吐配额（每次工具调用都要问一次监控），以及大屏每秒 patch 的体积。
+要再往上，先会碰到的是：这一台机器的 CPU、内存和端口（每个在干活的 agent 除了自己的会话，还有一个监控会话的进程，约 175 MB），
+单进程控制面，以及大屏每秒 patch 的体积。

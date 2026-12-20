@@ -16,10 +16,11 @@ its dashboard (the "big screen") is the **Agent Factory** page in Kiro Crew. You
 
 - **demo**: the dashboard and simulated runs (`kind = simulation`, synthetic data, no sessions, no model calls, free).
   `agent_factory_start_simulation` starts one; real runs are refused.
-- **factory**: real runs, plus simulations. The agents of a real run are sessions of this Kiro Crew (paid for in Kiro
-  credits); the monitors and the spec review call Claude on Amazon Bedrock. Switching is the person's call:
-  `kirocrew app config agent-factory set mode factory`, then disable and enable the app and approve its permissions.
-  Factory mode needs AWS credentials for Bedrock (`aws_profile`, `region`).
+- **factory**: real runs, plus simulations. The agents of a real run are sessions of this Kiro Crew, and so is what
+  the factory asks a model about them (the monitors, the observer, the spec judge, the spec review): all paid for in
+  Kiro credits. Switching is the person's call: `kirocrew app config agent-factory set mode factory`, then disable
+  and enable the app and approve its permissions. Nothing but Kiro Crew is needed; AWS (`aws_profile`, `region`)
+  only holds the GitHub token of runs that publish there.
 
 ## A run, round by round
 
@@ -74,8 +75,11 @@ what is not.
 ## What things cost
 
 Agents' turns are metered in Kiro credits and booked against the run's dollar budget at the configured rate
-(`credit_usd`, $0.04 a credit by default); the monitors and the spec review are paid for on Amazon Bedrock by token.
-`agent_factory_run_status` shows both. The figures below were measured on earlier versions of the factory, whose
+(`credit_usd`, $0.04 a credit by default), and so are the turns that answer the factory's own questions (the monitors,
+the observer, the spec judge, the spec review). `agent_factory_run_status` shows both. `agent_factory_system` says
+whether the real-time monitor's verdicts come from sessions that are kept (`sessions.monitor_kept`): when they do
+not, every tool call waits ten seconds and more for its verdict and a run takes noticeably longer — tell the person
+before a run is started. The figures below were measured on earlier versions of the factory, whose
 agents were paid for by token on Bedrock; take them for the size of a run, not for a price:
 
 | Run | Team | Acceptance | Team time | Model cost then |

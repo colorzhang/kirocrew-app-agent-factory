@@ -6,12 +6,14 @@ Agents run in Kiro Crew sessions: the KIROCREW_* variables are what Kiro Crew gi
 """
 from __future__ import annotations
 
+import logging
 import os
 import time
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+log = logging.getLogger("factory.config")
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -94,7 +96,9 @@ class Secrets:
     """SSM SecureString parameters, cached for a few minutes.
 
     A missing parameter is not an error here: callers that can work without it (GitHub publishing before the token is
-    provided) get None and report the gap themselves.
+    provided) get None and report the gap themselves. Neither is an AWS that cannot be asked — no credentials, a
+    profile that is not there, a parameter this identity may not read: nothing else of the factory needs AWS, so a
+    control plane without it runs, and has no secret.
     """
 
     TTL_S = 300.0
@@ -118,11 +122,14 @@ class Secrets:
         hit = self._cache.get(name)
         if hit and not fresh and time.monotonic() - hit[0] < self.TTL_S:
             return hit[1]
-        ssm = self._client()
+        from botocore.exceptions import BotoCoreError, ClientError
+
+        value: str | None = None
         try:
-            value: str | None = ssm.get_parameter(Name=name, WithDecryption=True)["Parameter"]["Value"]
-        except ssm.exceptions.ParameterNotFound:
-            value = None
+            value = self._client().get_parameter(Name=name, WithDecryption=True)["Parameter"]["Value"]
+        except (BotoCoreError, ClientError) as e:
+            if getattr(e, "response", {}).get("Error", {}).get("Code") != "ParameterNotFound":
+                log.warning("the secret %s could not be read from AWS (%s: %s): going on without it", name, type(e).__name__, e)
         self._cache[name] = (time.monotonic(), value)
         return value
 

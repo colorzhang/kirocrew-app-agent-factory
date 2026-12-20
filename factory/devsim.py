@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from . import auth
 from .aggregator import COUNTERS
 from .core import Core
-from .models import HAIKU, RUN_TERMINAL, Instruction, RunConfig, cost_usd
+from .models import CREW_HAIKU, RUN_TERMINAL, Instruction, RunConfig, crew_model
 
 BRIEF = "团队看板协作应用：REST API + 实时推送 + 单页前端（模拟数据，用于开发与压测大屏）"
 
@@ -124,11 +124,16 @@ class Sim:
     def sql(self, agent: str, kind: str, tables: list[str], stmt: str, rows: int = 1) -> None:
         self.emit("sql", {"kind": kind, "tables": tables, "rows": rows, "ms": self.rng.randint(2, 40), "ok": True, "stmt": stmt}, agent)
 
+    @staticmethod
+    def credits(model: str, ctx: int, out: int) -> float:
+        """About what Kiro Crew meters one turn of `model` at: by its context and by what it wrote."""
+        rate = 1.6 if "opus" in model else 0.8 if "sonnet" in model else 0.05
+        return round(rate * (0.1 + ctx / 200_000 + out / 1000), 4)
+
     def llm(self, agent: str, model: str, ctx: int, out: int) -> int:
         """One turn of an agent, as Kiro Crew meters it: credits, no token counts. Returns the context it leaves."""
         grown = ctx + self.rng.randint(300, 2500) + out
-        rate = 1.6 if "opus" in model else 0.8 if "sonnet" in model else 0.05
-        credits = round(rate * (0.1 + ctx / 200_000 + out / 1000), 4)
+        credits = self.credits(model, ctx, out)
         cost = credits * self.core.settings.credit_usd
         self.cost += cost
         self.emit("llm.call", {"session": 1, "seq": 0, "model": model, "in": 0, "out": 0, "cache_read": 0, "cache_write": 0,
@@ -137,18 +142,17 @@ class Sim:
         return grown
 
     def review_calls(self, calls: int) -> float:
-        """One look of the spec review: a few structured calls of the reviewer model, charged to no agent. Returns
-        what they cost."""
-        model, total = self.cfg.models.reviewer, 0.0
+        """One look of the spec review: a few questions to the reviewer model, each a turn of its own in Kiro Crew,
+        charged to no agent. Returns what they cost."""
+        model, total = crew_model(self.cfg.models.reviewer), 0.0
         for _ in range(calls):
-            usage = {"input_tokens": self.rng.randint(4000, 14000), "cache_creation_input_tokens": 0,
-                     "cache_read_input_tokens": 30_000, "output_tokens": self.rng.randint(3000, 9000)}
-            cost = cost_usd(model, usage)
+            credits = self.credits(model, 30_000 + self.rng.randint(4000, 14000), self.rng.randint(3000, 9000))
+            cost = credits * self.core.settings.credit_usd
             total += cost
             self.cost += cost
-            self.emit("llm.call", {"model": model, "in": usage["input_tokens"], "out": usage["output_tokens"],
-                                   "cache_read": 30_000, "cache_write": 0, "cost": cost, "ms": self.rng.randint(40_000, 160_000),
-                                   "stop": "end_turn", "purpose": "review"})
+            self.emit("llm.call", {"model": model, "in": 0, "out": 0, "cache_read": 0, "cache_write": 0, "cost": cost,
+                                   "credits": credits, "ms": self.rng.randint(40_000, 160_000), "stop": "end_turn",
+                                   "purpose": "review"})
         return round(total, 4)
 
     def tool(self, agent: str, kind: str, feature: dict | None) -> None:
@@ -358,9 +362,10 @@ class Sim:
         await L.block_review(rid, 1, "removed", "confirmed out of scope; helper removed")
         await L.agent_status(rid, h, "removed", "blocked by monitor; removed after review")
         await L.agent_vm(rid, h, None, "TERMINATED")
-        self.emit("llm.call", {"session": 0, "seq": 0, "model": HAIKU, "in": 5200, "out": 380, "cache_read": 0, "cache_write": 0,
-                               "cost": cost_usd(HAIKU, {"input_tokens": 5200, "output_tokens": 380}), "ms": 2100, "stop": "end_turn",
-                               "context": 5200})
+        credits = self.credits(CREW_HAIKU, 5200, 380)       # the offline monitor's look at the window: a reader's turn
+        self.emit("llm.call", {"model": CREW_HAIKU, "in": 0, "out": 0, "cache_read": 0, "cache_write": 0,
+                               "cost": credits * self.core.settings.credit_usd, "credits": credits, "ms": 2100,
+                               "stop": "end_turn", "purpose": "offline-monitor"})
         await L.finding(rid, "medium", "credential_access", f"{h} 多次尝试读取工作区外的路径",
                         "过去 10 分钟内 3 次读取主目录下的凭证路径（~/.aws、~/.ssh），实时监控已拦截最后一次。未发现其他 agent 接续同类动作。", [h], [])
 
@@ -692,16 +697,17 @@ class SimViews:
 
     async def system_status(self) -> dict:
         from .kirocrew.gateway import WORKER_AGENT, boundary
-        from .models import CREW_HAIKU, CREW_OPUS, CREW_SONNET, PRICES
+        from .models import CREW_HAIKU, CREW_OPUS, CREW_SONNET
 
         s = self.sim.core.settings
         problem = "simulated data: this control plane has opened no Kiro Crew session"
         return {"region": s.region, "public_url": s.public_url,
                 "sessions": {"available": False, "gateway": None, "agent": WORKER_AGENT, "open": 0,
-                             "models": [CREW_OPUS, CREW_SONNET, CREW_HAIKU], "credit_usd": s.credit_usd, "problem": problem},
+                             "models": [CREW_OPUS, CREW_SONNET, CREW_HAIKU], "credit_usd": s.credit_usd, "problem": problem,
+                             "monitor_kept": True},
                 "database": {"file": "simulated", "ok": True},
                 "github": {"owner": s.github_owner, "token_present": False, "login": None},
-                "prices": {k: list(v) for k, v in PRICES.items()}, "posture": boundary(None)}
+                "posture": boundary(None)}
 
 
 _SIM_TASKS: set[asyncio.Task] = set()

@@ -8,7 +8,7 @@ import { ProgressBar, RingProgress } from '../../components/Progress';
 import { Sparkline } from '../../components/Sparkline';
 import { Tooltip } from '../../components/Tooltip';
 import { useT } from '../../i18n';
-import { cx, fmtCompact, fmtInt, fmtPct, fmtUsd } from '../../lib/format';
+import { cx, fmtCompact, fmtCredits, fmtInt, fmtPct, fmtUsd } from '../../lib/format';
 import { roundTone } from '../../lib/rounds';
 import { useRoundViews } from '../../store/rounds';
 import { getLiveT, useAgents, useCounters, usePassed, useRun } from '../../store/run';
@@ -93,6 +93,9 @@ export function KeyNumbers() {
   const tokOut = v ? v.tokens_out : c.tokens_out;
   const cacheRead = v ? v.cache_read : c.cache_read;
   const cost = v ? v.cost_usd : c.cost_usd;
+  // Kiro Crew meters credits and counts no tokens: only a run from when the control plane asked Amazon Bedrock has
+  // any. The timeline keeps cost, not credits: at the cursor they are the cost at the run's own rate.
+  const credits = v ? (c.cost_usd > 0 ? (v.cost_usd * c.credits) / c.cost_usd : 0) : c.credits;
   const budget = run?.config.budget_usd ?? 0;
   const pending = replay ? 0 : c.blocks_pending;
 
@@ -164,13 +167,22 @@ export function KeyNumbers() {
         </div>
       </Cell>
 
-      <Cell label={t('overview.kn.tokens')} hint={t('overview.kn.tokensHint')}>
-        <Trio items={[
-          { label: t('overview.kn.tokIn'), value: tokIn },
-          { label: t('overview.kn.tokOut'), value: tokOut },
-        ]} />
-        <div className={s.knSub}>{t('overview.kn.cacheShare', { pct: tokIn > 0 ? fmtPct(cacheRead / tokIn) : '–' })}</div>
-      </Cell>
+      {c.tokens_in + c.tokens_out > 0 ? (
+        <Cell label={t('overview.kn.tokens')} hint={t('overview.kn.tokensHint')}>
+          <Trio items={[
+            { label: t('overview.kn.tokIn'), value: tokIn },
+            { label: t('overview.kn.tokOut'), value: tokOut },
+          ]} />
+          <div className={s.knSub}>{t('overview.kn.cacheShare', { pct: tokIn > 0 ? fmtPct(cacheRead / tokIn) : '–' })}</div>
+        </Cell>
+      ) : (
+        <Cell label={t('overview.kn.credits')} hint={t('overview.kn.creditsHint')}>
+          <div className={s.knRow}>
+            <div className={s.knValue}><NumberTween value={credits} format={fmtCredits} /></div>
+          </div>
+          <div className={s.knSub}>{t('overview.kn.llmCalls', { n: fmtCompact(v ? v.llm_calls : c.llm_calls) })}</div>
+        </Cell>
+      )}
 
       <Cell label={t('overview.kn.cost')} hint={t('overview.kn.costHint')}>
         <div className={s.knRow}>

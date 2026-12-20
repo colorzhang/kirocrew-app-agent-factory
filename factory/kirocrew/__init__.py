@@ -5,6 +5,8 @@
   edge.py     the door: what the gateway's proxy signs, tickets for the framed dashboard, its session cookie
   routes.py   the app's own routes (status, ticket, entry, agent tools), mounted when settings.edge == "kirocrew"
   tools.py    the agentTools app.json declares, run in this process
+  turns.py    not of this process: the app's route inside the gateway (backend.hooks), which runs the control
+              plane's own questions as agent turns
 
 Nothing here is loaded behind CloudFront: there, settings.edge is "cloudfront" and the routes are not mounted.
 """

@@ -31,10 +31,6 @@ SEVERITIES = ["blocker", "major", "minor"]
 GATING = ("blocker", "major")           # these send a spec back; `minor` is recorded and shown
 GROUP_FEATURES = 10                     # features per call: few enough for each test to be read line by line
 GROUP_CHARS = 70_000
-# A group's answer is a few thousand tokens; the reasoning that finds the counterexamples is several times that, and it
-# counts against the same limit (LLM.json).
-ANSWER_TOKENS = 8_000
-REASONING_TOKENS = 20_000
 CONCURRENCY = 6
 SUPPORT_CHARS = 160_000                 # conftest.py, helper modules, acceptance/README.md
 MATERIALS_LISTED = 150                  # files of the reference material named to the reviewer
@@ -332,12 +328,11 @@ async def review(llm: Any, model: str, *, briefs: list[str], spec_md: str, spec:
             on_call(res)
 
     async def ask(label: str, user: str, allowed: set[str], origin: str) -> list[dict[str, Any]]:
-        """One call. A failure is tried once more and then reported as `unreviewed`; an answer cut off at the output
-        limit is the caller's to handle (the call was paid for all the same)."""
+        """One call. A failure is tried once more and then reported as `unreviewed`; an answer that was cut off is
+        the caller's to handle (the call was paid for all the same)."""
         for attempt in (1, 2):
             try:
-                raw, res = await llm.json(model=model, system=system, user=user, schema=SCHEMA, max_tokens=ANSWER_TOKENS,
-                                          reasoning_tokens=REASONING_TOKENS, patience_s=600, effort=effort)
+                raw, res = await llm.json(model=model, system=system, user=user, schema=SCHEMA, patience_s=600, effort=effort)
             except AnswerCutOff as e:
                 if e.result is not None:
                     paid(e.result)

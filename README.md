@@ -68,15 +68,26 @@ permissions it asks for. The Operator's 14 tools have to be approved separately 
 
 | Setting | Meaning |
 | --- | --- |
-| `mode` | `demo` (default): the dashboard, the history of existing runs (read-only) and simulated runs; nothing is spent. `factory`: real runs — agents spend Kiro credits, and the monitors, the observer and the spec review call Amazon Bedrock (AWS credentials required) |
-| `aws_profile` | The AWS profile used to call Bedrock (and to read the GitHub token from SSM) |
-| `region` | The region Bedrock is called in (default `us-west-2`) |
+| `mode` | `demo` (default): the dashboard, the history of existing runs (read-only) and simulated runs; nothing is spent. `factory`: real runs — the agents and everything the control plane asks a model itself (both monitors, the observer, the spec judge, the spec review) run in Kiro Crew and spend Kiro credits |
+| `aws_profile` | The AWS profile the GitHub token is read with, from SSM. Nothing else of the factory uses AWS: without publishing to GitHub it is not needed |
+| `region` | The region that SSM parameter is in (default `us-west-2`) |
 | `env_file` | A shell file that exports `AF_*` settings; by default `set-env-factory.sh` in the app directory |
 | `credit_usd` | How many US dollars one Kiro credit counts as in a run's budget (default 0.04) |
 
 **Models**: agents use the models on the Kiro Crew gateway, metered in Kiro credits — by default lead / planner =
-`claude-opus-5.5` and helper = `claude-sonnet-5.5`, changeable when a run is created. The monitors and the observer
-(Haiku 5.5) and the spec review and the judge (Fable 5.2) go through Amazon Bedrock, metered by token.
+`claude-opus-5.5` and helper = `claude-sonnet-5.5`, changeable when a run is created. What the control plane asks a
+model itself is asked in Kiro Crew too, of agents that have no tools, and metered in credits as well:
+
+- The observer and the offline monitor (`claude-haiku-5.5`), the spec review and the judge (`claude-opus-5.5`): each
+  question is one turn of `agent-factory-reader`, on a session that is gone when it has answered.
+- The real-time monitor (`claude-haiku-5.5`): every tool call waits for its verdict, so each agent at work has a
+  session of `agent-factory-monitor` that is kept — opened before the agent's turn begins, ended when the agent
+  waits — and a verdict takes a few seconds instead of the ten and more a session takes to start.
+
+A kept session is opened the way Kiro Crew 0.17 does it internally (the App Kit has no seam yet for a kept session
+that names its model, reports what it cost and can be ended). On a Kiro Crew that does it differently the real-time
+monitor falls back to a session per verdict: nothing else changes, but each takes ten seconds and more and a run is
+noticeably slower; the boundary list on the dashboard's **Safety** page says which of the two it is.
 
 **Installing on another machine**: `scripts/kirocrew-app.sh pack` writes `dist/agent-factory-<version>.tar.gz`; the
 recipient unpacks it and runs `kirocrew app install ./agent-factory-<version>` (`git`, `bash` and `curl` are needed;
@@ -157,6 +168,8 @@ SSM and read by the control plane; it is not in the agents' workspaces:
 aws ssm put-parameter --region us-west-2 --name /agent-factory/github/token --type SecureString --overwrite --value 'ghp_…'
 ```
 
+Without AWS, put it in the `env_file` instead: `export AF_SECRET_AGENT_FACTORY_GITHUB_TOKEN='ghp_…'`.
+
 It needs a classic PAT with the `repo` scope, or a fine-grained PAT (All repositories; read and write on
 Administration / Contents / Pull requests / Commit statuses). Within 5 minutes of the token being written, runs in
 progress create their repositories and start pushing automatically; for runs that have ended, use
@@ -169,10 +182,9 @@ version has not yet been published against the real GitHub.
 ## Operations
 
 ```bash
-# These three open the control database directly, so stop the control plane first (app: disable it; standalone: ./stop-factory.sh)
+# These two open the control database directly, so stop the control plane first (app: disable it; standalone: ./stop-factory.sh)
 # App data: prefix with AF_DATA_DIR=~/.kiro/crew/apps/agent-factory/data; standalone control plane: source set-env-factory.sh first
 python -m factory publish <run-id>                  # push a run's repository to GitHub
-python -m factory review <run-id> [--round N]       # adversarially review one round's spec again, outside the run (not written back to the run)
 python -m factory db import <postgres-url>          # one-off: import the history that 0.2.0 and earlier kept in Postgres
 
 python -m factory snapshot <dir>                    # copy the ended runs into a data directory (it reads a copy: no need to stop the control plane)
@@ -250,12 +262,15 @@ full acceptance suite. A few lessons:
 
 ## Cost
 
-- Every run has a hard budget (in US dollars; the agents' credits are converted at `credit_usd`, calls on Bedrock are
-  metered by token) and a time limit; it stops the moment either is reached, and the dashboard's **Econ** page shows
-  them live.
-- The real-time monitor makes one Haiku 5.5 call per tool call (about $0.0002); the adversarial spec review costs
-  $0.1–0.35 a pass for a small spec and about $2.6–5.3 a pass for a few dozen acceptance features, with at most two
-  passes a round.
+- Every run has a hard budget (in US dollars; the credits of turns in Kiro Crew are converted at `credit_usd`) and a
+  time limit; it stops the moment either is reached, and the dashboard's **Econ** page shows them live.
+- The real-time monitor asks Haiku 5.5 once per tool call: measured in a real run at about 0.005 credits ($0.0002 at
+  $0.04 a credit) and a median of 3.9 seconds — 1.5 when the agent's previous call was less than five seconds
+  earlier, about 4 otherwise, because a session's connection to the model is closed after five idle seconds and has
+  to be set up again. Each time an agent is called out of its wait, one more question opens the monitor's session.
+  The adversarial spec review takes at most two passes a round and is metered in Kiro credits; on
+  Bedrock (Fable 5.2) it used to cost $0.1–0.35 a pass for a small spec and about $2.6–5.3 a pass for a few dozen
+  acceptance features.
 - The stack that 0.2.0 left on AWS (CloudFront, EC2, and the RDS and MicroVM network resources that are no longer
   used) keeps being billed as usual until it is deleted.
 

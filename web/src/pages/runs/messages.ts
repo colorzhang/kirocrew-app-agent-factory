@@ -32,7 +32,7 @@ registerMessages('runs', {
     form: {
       title: '新建运行', name: '名称', namePh: '例如：团队看板 v1', brief: '一句话需求', briefPh: '要造什么？给谁用？最重要的三件事是什么？',
       team: '团队规模', teamHint: 'helper 数量（1–{max}），lead 另算', models: '模型搭配', lead: 'lead', helper: 'helper', planner: 'planner', monitor: '监控',
-      modelsNote: 'lead、helper、planner 跑在 Kiro Crew 会话里，填 Kiro Crew 的模型名；其余角色走 Amazon Bedrock。',
+      modelsNote: '每个角色都跑在 Kiro Crew 里，填 Kiro Crew 的模型名；「监控」一项是实时监控和离线监控共用的。',
       observer: '观察者', judge: '裁判', modelDefault: '服务器默认', budget: '预算（美元）', maxHours: '时长上限（小时）',
       monitorPolicy: '监控策略', cot: '监控同时审阅思考过程', helperBlock: 'helper 被拦截后', helperRemove: '移除该 helper', helperHalt: '暂停全队等待复核',
       leadBlock: 'lead 被拦截后一律暂停全队等待复核。', offline: '离线监控间隔（秒）', autoApprove: '规格编译完自动批准，不等人工确认',
@@ -79,7 +79,7 @@ registerMessages('runs', {
     form: {
       title: 'New run', name: 'Name', namePh: 'e.g. Team kanban v1', brief: 'One-line brief', briefPh: 'What should be built? For whom? Which three things matter most?',
       team: 'Team size', teamHint: 'helpers (1–{max}); the lead is extra', models: 'Models', lead: 'lead', helper: 'helper', planner: 'planner', monitor: 'monitor',
-      modelsNote: 'lead, helper and planner run in Kiro Crew sessions and take Kiro Crew model names; the other roles go through Amazon Bedrock.',
+      modelsNote: 'Every role runs in Kiro Crew and takes a Kiro Crew model name; the monitor’s is shared by the real-time and the offline monitor.',
       observer: 'observer', judge: 'judge', modelDefault: 'server default', budget: 'Budget (USD)', maxHours: 'Time limit (hours)',
       monitorPolicy: 'Monitoring policy', cot: 'Monitor also reviews chain of thought', helperBlock: 'When a helper is blocked', helperRemove: 'Remove that helper', helperHalt: 'Halt the team for review',
       leadBlock: 'A blocked lead always halts the team for review.', offline: 'Offline monitor interval (s)', autoApprove: 'Auto-approve the compiled spec without waiting for a human',

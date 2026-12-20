@@ -279,7 +279,6 @@ async def _system(core: Core, a: dict[str, Any]) -> dict[str, Any]:
     if provider is None:
         raise orchestrator_missing(core)
     s = await provider.system_status()
-    s.pop("prices", None)
     s["posture"] = [{"check": p.get("label_en") or p.get("label"), "ok": p.get("ok"),
                      "detail": p.get("detail_en") or p.get("detail")} for p in s.get("posture", [])]
     return {**_mode(core), **s}

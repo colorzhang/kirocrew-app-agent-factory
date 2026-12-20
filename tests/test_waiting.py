@@ -60,6 +60,28 @@ async def test_an_agent_that_waits_is_called_when_what_it_looked_at_shows_someth
     assert await triggers(plane.core, "h01") == ["assignment", "changed", "carry_on"]
 
 
+async def test_the_monitors_conversation_about_an_agent_is_open_while_it_works_and_given_up_while_it_waits(crew):
+    """The monitor's verdicts come from a session that is kept for the agent, and a kept session holds a process: it
+    is opened when a turn is asked for — ahead of the turn's first call — and given up when the agent waits."""
+    crew.scripts["h01"] = lambda t: {"bash": POLL}
+    model = ScriptedModel()
+    _, rt = await make_run(model, crew, idle_heartbeat_s=0)
+    await rt._sql("lead", ["-c", TASKS], "")
+    h01, about = rt.agents["h01"], f"{RUN}-h01-action"
+    await h01.launch()
+    await until(lambda: h01.session.waiting and model.ended, what="the helper to wait, and its monitor's sessions to go")
+    assert model.asked == [(about, 0), (about, 1)]              # opened with no call to judge yet, then asked about the call
+    assert model.ended == [about]
+    # called again, it is watched again: in a conversation that begins anew
+    await rt._sql("lead", ["-c", "insert into tasks values (3, 'h01', 'open')"], "")
+    await until(lambda: crew.turns["h01"] >= 2 and h01.session.waiting and len(model.ended) == 2, what="the helper to wait again")
+    assert model.asked[2:] == [(about, 0), (about, 1)] and model.ended == [about, about]
+    # and when the run ends, nothing is left to give up
+    await rt.finish("stopped", "test over")
+    await asyncio.wait_for(rt.closed.wait(), 30)
+    assert len(model.ended) == 2
+
+
 async def test_what_someone_else_changed_while_an_agent_worked_is_told_when_its_turn_ends(crew):
     """The agent looked, worked for a while, and then wrote to the table itself. Its own row is not news to it; the
     lead's, written before it, is — although both changed the same answer."""

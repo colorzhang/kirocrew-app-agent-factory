@@ -6,14 +6,14 @@
   "description": "An AI software factory that runs in your crew: from a one-line brief a planner writes the spec and black-box acceptance tests, an adversarial reviewer checks them, and one lead plus N helper agents, each in a Kiro Crew session of its own, build the product until every test passes on main. The factory's control-room dashboard is this app's page, and the Agent Factory Operator agent runs the factory for you from chat.",
   "author": "zhwenju",
   "license": "Apache-2.0",
-  "tags": ["agents", "multi-agent", "software-factory", "dashboard", "aws"],
+  "tags": ["agents", "multi-agent", "software-factory", "dashboard"],
   "highlights": [
     "The factory's control-room dashboard as a Kiro Crew page: topology, swarm, coordination, code, sessions, safety, economics, spec and rounds, live or replayed",
     "A brief becomes a spec, acceptance tests and a product: planner, adversarial spec review, then one lead and N helpers that only Git and a shared DuckDB database connect",
     "Every agent is a session of your Kiro Crew with a workspace of its own, in the sidebar for you to open; a merge job and a grader are the only way onto main",
     "Three lines of defence: a real-time monitor every tool call has to pass before it runs, an offline monitor and an observer of the team's own tables",
     "The Agent Factory Operator agent starts runs, reads their state, approves specs, relays your messages to the lead and sends the next round, and asks you before anything that spends money",
-    "Demo mode plays simulated multi-round runs for free; factory mode runs real teams in your Kiro Crew: Kiro credits for the agents, Amazon Bedrock for the monitors and the spec review",
+    "Demo mode plays simulated multi-round runs for free; factory mode runs real teams in your Kiro Crew, on Kiro credits and nothing else: the agents, and the monitors, the observer and the spec review that watch them",
     "Runs, events and conversations stay on your machine, in DuckDB files in the app's data directory — no database to install or start; the dashboard is signed in through Kiro Crew, with no password"
   ],
   "useCases": [
@@ -24,7 +24,7 @@
   ],
   "configuration": [
     "Demo mode needs no configuration: the control plane keeps everything in DuckDB files in the app's data directory",
-    "For real runs: kirocrew app config agent-factory set mode factory, with AWS credentials for Amazon Bedrock (aws_profile and region, or an env_file); then disable and enable the app and approve its permission to open and drive its own sessions",
+    "For real runs: kirocrew app config agent-factory set mode factory; then disable and enable the app and approve its permissions: to open and drive its own sessions, and to run turns of its own tool-less agents for the questions it asks a model itself. AWS is needed only to keep a GitHub token in SSM, for runs that publish there (aws_profile and region, or an env_file)",
     "The agents of a real run work on this machine as you, with a network and without a sandbox: the factory's monitor checks every tool call before it runs, and what it lets through is real"
   ],
   "platform": {
@@ -33,7 +33,9 @@
   "iconPath": "assets/icon.png",
   "agents": [
     "agents/operator.json",
-    "agents/worker.json"
+    "agents/worker.json",
+    "agents/reader.json",
+    "agents/monitor.json"
   ],
   "skills": [
     "skills/agent-factory"
@@ -48,6 +50,7 @@
       "=/api/models"
     ],
     "sessionApproval": true,
+    "agentTurns": true,
     "network": true
   },
   "dependencies": {
@@ -56,6 +59,9 @@
   },
   "backend": {
     "entryPoint": "factory/kirocrew/launch.py",
+    "hooks": {
+      "routes": "factory.kirocrew.turns:register_routes"
+    },
     "type": "python",
     "port": "auto",
     "healthCheck": "/api/health",
@@ -83,19 +89,19 @@
           "type": "string",
           "enum": ["demo", "factory"],
           "default": "demo",
-          "description": "demo: the dashboard and simulated runs; nothing is spent. factory: real runs too. Their agents are sessions of this Kiro Crew, paid for in Kiro credits; the monitors, the observer and the spec review call Claude on Amazon Bedrock, which needs AWS credentials. Restart the app (disable, enable) after changing it."
+          "description": "demo: the dashboard and simulated runs; nothing is spent. factory: real runs too. Their agents are sessions of this Kiro Crew, and so is what the factory asks a model itself (the monitors, the observer, the spec judge, the spec review): all paid for in Kiro credits. Restart the app (disable, enable) after changing it."
         },
         "env_file": {
           "type": "string",
-          "description": "Factory mode: a shell file exporting AF_* settings (AF_REGION, AF_GITHUB_OWNER, ...). The default is set-env-factory.sh in the app folder, when there is one. It may also export AWS_PROFILE and PATH."
+          "description": "Factory mode: a shell file exporting AF_* settings (AF_GITHUB_OWNER, AF_REGION, ...). The default is set-env-factory.sh in the app folder, when there is one. It may also export AWS_PROFILE and PATH."
         },
         "aws_profile": {
           "type": "string",
-          "description": "Factory mode: the AWS profile the control plane calls Amazon Bedrock with, and reads the GitHub token in SSM with."
+          "description": "Factory mode: the AWS profile the control plane reads the GitHub token in SSM with. Nothing else of the factory uses AWS."
         },
         "region": {
           "type": "string",
-          "description": "Factory mode: the AWS region Amazon Bedrock is called in (default: the env file's AF_REGION, else us-west-2)."
+          "description": "Factory mode: the AWS region that SSM parameter is in (default: the env file's AF_REGION, else us-west-2)."
         },
         "credit_usd": {
           "type": "number",
@@ -192,7 +198,7 @@
       {
         "name": "agent_factory_create_run",
         "title": "Start a real factory run",
-        "description": "Start a REAL run (factory mode only). A planner turns the brief into SPEC.md, an acceptance checklist and black-box tests; an adversarial reviewer checks them; then one lead and team_size helpers, each in a Kiro Crew session of its own, build the product until every acceptance test passes on main. It spends real money — Kiro credits for the agents, Amazon Bedrock for the monitors and the spec review — roughly a few dollars to a few hundred depending on scope and team, and the agents work on the person's machine as the person, without a sandbox: confirm the brief, team size, budget and hours with the person first. Unless auto_approve_spec is true the run stops at awaiting_approval once the spec has landed, for the person to read it. Returns the run id.",
+        "description": "Start a REAL run (factory mode only). A planner turns the brief into SPEC.md, an acceptance checklist and black-box tests; an adversarial reviewer checks them; then one lead and team_size helpers, each in a Kiro Crew session of its own, build the product until every acceptance test passes on main. It spends real money, in Kiro credits — for the agents, and for the monitors, the observer and the spec review that watch them — roughly a few dollars to a few hundred depending on scope and team, and the agents work on the person's machine as the person, without a sandbox: confirm the brief, team size, budget and hours with the person first. Unless auto_approve_spec is true the run stops at awaiting_approval once the spec has landed, for the person to read it. Returns the run id.",
         "inputSchema": {
           "type": "object",
           "properties": {

@@ -19,7 +19,7 @@ registerMessages('econ', {
       round: '本轮 {spent} / {budget}',
       roundHint: '上面的预算是各轮累计的上限；这一行是当前这一轮自己的额度和已花费',
       credits: 'Kiro credits 用量', creditRate: '1 credit = {usd}', rateUnknown: '配置的单价', creditsReplay: '时间轴没有采样 credits，回放时不显示',
-      creditsCaption: 'agent 的成本 = Kiro credits × {rate}；监控、观察者、裁判和规格评审按 token 在 Amazon Bedrock 上计费。',
+      creditsCaption: '成本 = Kiro credits × {rate}：agent 的回合，和控制面自己问模型的事（监控、观察者、裁判、规格评审）。',
       caption: '花费取自计数器 cost_usd（与顶栏同源）；燃烧速度 = 最近 30 分钟运行时间里的花费增量 ÷ 时长，预计值是按这个速度的线性外推，不是承诺。',
     },
     rounds: {
@@ -45,13 +45,13 @@ registerMessages('econ', {
       none: '还没有 agent 产生成本',
     },
     tokens: {
-      title: 'Token 构成 · Bedrock',
+      title: 'Token 构成 · Amazon Bedrock',
       input: '输入', cacheWrite: '缓存写', cacheRead: '缓存读', output: '输出',
       hit: '缓存命中率', hitHint: '缓存读 ÷（输入 + 缓存写 + 缓存读）：输入侧有多少 token 是从缓存里读的',
       hitApprox: '回放时不含缓存写（时间轴没有这条序列），略偏高',
       overTime: 'Token 累计（对数坐标）',
-      caption: '只统计 Amazon Bedrock 上的调用（监控、观察者、裁判、规格评审）；agent 走 Kiro Crew，按 credits 计量，不在这里。总量来自计数器；曲线来自时间轴的 tokens_in / tokens_out / cache_read 序列（没有缓存写）。纵轴是对数坐标——各项可能相差几个数量级。',
-      none: '还没有 Bedrock 上的模型调用',
+      caption: '这次运行里控制面在 Amazon Bedrock 上问模型的调用（更早的版本这样做）；Kiro Crew 里的回合按 credits 计量，不在这里。总量来自计数器；曲线来自时间轴的 tokens_in / tokens_out / cache_read 序列（没有缓存写）。纵轴是对数坐标——各项可能相差几个数量级。',
+      none: '没有 Bedrock 上的模型调用',
     },
     time: {
       title: '时间花在哪',
@@ -95,7 +95,7 @@ registerMessages('econ', {
       round: 'this round {spent} / {budget}',
       roundHint: 'The budget above is the cumulative cap across rounds; this line is the current round’s own allowance and spend',
       credits: 'Kiro credits used', creditRate: '1 credit = {usd}', rateUnknown: 'the configured rate', creditsReplay: 'Not sampled in the timeline: hidden in replay',
-      creditsCaption: ' Agents’ cost = Kiro credits × {rate}; monitors, observer, judge and spec review are billed in tokens on Amazon Bedrock.',
+      creditsCaption: ' Cost = Kiro credits × {rate}: the agents’ turns, and what the control plane asks a model itself (the monitors, the observer, the judge, the spec review).',
       caption: 'Spend is the cost_usd counter (same source as the top bar). Burn rate = spend over the last 30 min of run time ÷ that span; projections extrapolate it linearly and are not a promise.',
     },
     rounds: {
@@ -121,13 +121,13 @@ registerMessages('econ', {
       none: 'No agent has spent anything yet',
     },
     tokens: {
-      title: 'Token mix · Bedrock',
+      title: 'Token mix · Amazon Bedrock',
       input: 'Input', cacheWrite: 'Cache write', cacheRead: 'Cache read', output: 'Output',
       hit: 'Cache-hit ratio', hitHint: 'cache read ÷ (input + cache write + cache read): the share of input-side tokens served from cache',
       hitApprox: 'In replay cache writes are excluded (not in the timeline), so this reads slightly high',
       overTime: 'Cumulative tokens (log scale)',
-      caption: 'Only calls on Amazon Bedrock are counted here (monitors, observer, judge, spec review); agents go through Kiro Crew and are metered in credits. Totals come from the counters; curves from the timeline series tokens_in / tokens_out / cache_read (cache writes are not recorded there). The y-axis is logarithmic, as the parts can differ by orders of magnitude.',
-      none: 'No model calls on Bedrock yet',
+      caption: 'The calls of this run that the control plane made on Amazon Bedrock, as earlier versions did; turns in Kiro Crew are metered in credits and are not counted here. Totals come from the counters; curves from the timeline series tokens_in / tokens_out / cache_read (cache writes are not recorded there). The y-axis is logarithmic, as the parts can differ by orders of magnitude.',
+      none: 'No model calls on Bedrock',
     },
     time: {
       title: 'Where the time goes',

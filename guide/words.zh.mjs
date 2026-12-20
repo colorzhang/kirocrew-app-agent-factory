@@ -79,7 +79,7 @@ export default {
         crumb: 'Dashboard <s>›</s> Apps <s>›</s> Library <s>›</s> <b>Agent Factory</b> <em>Enable</em>',
         modes: [
           { name: 'demo', tag: '默认', text: '大屏、已结束运行的回放和模拟运行，不花钱。' },
-          { name: 'factory', text: '真实运行：agent 花 Kiro credits，监控和规格评审调 Amazon Bedrock。' },
+          { name: 'factory', text: '真实运行：agent、监控和规格评审都跑在 Kiro Crew 里，花 Kiro credits。' },
         ],
       },
       // the terminal's comments: under the install command, and under the switch to factory mode

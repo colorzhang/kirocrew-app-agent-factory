@@ -32,13 +32,12 @@ from .aggregator import COUNTERS
 from .config import secrets
 from .events import Event
 from .gateway.git import GitRepo, Publisher
-from .gateway.llm import LLM
+from .gateway.llm import CrewLLM
 from .gateway.sql import TeamDatabase
 from .github import GitHub, repo_description
 from .history import History
 from .kirocrew.gateway import WORKER_AGENT, CrewError, CrewGateway, boundary
-from .models import (ACCEPTANCE_DIR, MATERIALS_DIR, MAX_TEAM, PRICES, RUN_ACTIVE, RUN_TERMINAL, Instruction, RunConfig,
-                     crew_model)
+from .models import ACCEPTANCE_DIR, MATERIALS_DIR, MAX_TEAM, RUN_ACTIVE, RUN_TERMINAL, Instruction, RunConfig, crew_model
 from .prompts import planner_branch
 from .runtime import AgentRuntime, RunRuntime
 from .workspace import host_facts, vacate
@@ -61,13 +60,16 @@ class Orchestrator(History):
         super().__init__(core)
         s = core.settings
         self.crew = crew or CrewGateway(s.crew_origin, s.crew_app)      # tests pass a scripted gateway
-        self.llm = llm or LLM(s.region)     # tests pass a scripted model
+        # What the control plane asks a model itself — the monitors, the observer, the spec judge, the spec review —
+        # is asked in Kiro Crew (factory/gateway/llm.py). Tests pass a scripted model.
+        self.llm = llm or CrewLLM(self.crew, s.credit_usd)
         self.github = GitHub(self.github_token)
         self.runs: dict[str, RunRuntime] = {}
         self.sessions: dict[str, Any] = {}          # Kiro Crew session key -> the agent's conversation (for its hook)
         self.agent_port = s.port                    # where agents reach this control plane on the loopback interface
         self._agent_key = b""                       # what the agents' tokens and the hook key are derived from
         self._models: tuple[float, list[str]] | None = None     # the gateway's model names, read every 5 min
+        self._readers: tuple[float, dict[str, Any]] | None = None   # whether questions can be asked, and how: read every 30 s
         self._tasks: set[asyncio.Task] = set()
         self._ticker: asyncio.Task | None = None
         self._iterating: set[str] = set()          # runs whose next round is being set up right now
@@ -103,6 +105,19 @@ class Orchestrator(History):
             self._models = (time.monotonic(), await self.crew.models())
         return self._models[1]
 
+    async def readers(self) -> dict[str, Any]:
+        """Whether the control plane can ask its questions in Kiro Crew, and how (CrewGateway.readers)."""
+        if self._readers is None or time.monotonic() - self._readers[0] > 30:
+            state = await self.crew.readers()
+            self._readers = (time.monotonic(), state)
+            if state["problem"] is None and isinstance(self.llm, CrewLLM):
+                self.llm.threads = state["threads"]         # known before a verdict is asked for, not found out by one
+        return self._readers[1]
+
+    async def readers_problem(self) -> str | None:
+        """Why the control plane cannot ask its questions in Kiro Crew, if it cannot."""
+        return (await self.readers())["problem"]
+
     def _clear_workspaces(self) -> None:
         """Workspaces of runs that are not at work here — a run that was ended while no control plane was there to
         clear up after it — are cleared now, before anything new can be started."""
@@ -119,6 +134,7 @@ class Orchestrator(History):
             key = pysecrets.token_hex(32)
             await self.core.db.kv_set("agent:key", key)
         self._agent_key = str(key).encode()
+        await self.readers()
         await asyncio.to_thread(host_facts)      # what the machine has, for the assignments: read once, off the loop
         rows = await self.core.db.fetch(
             "SELECT id, brief, repo, config, status FROM runs WHERE kind = 'real' AND status = ANY(?) ORDER BY created_at",
@@ -141,6 +157,9 @@ class Orchestrator(History):
         await asyncio.gather(*(agent.detach() for rt in self.runs.values() for agent in rt.agents.values()),
                              return_exceptions=True)
         await self.core.bus.flush()
+        # the monitor's sessions about those agents; ones this does not get to go when Kiro Crew has seen them idle
+        # for long enough
+        await asyncio.gather(*(rt.monitor.close() for rt in self.runs.values()), return_exceptions=True)
         for rt in list(self.runs.values()):
             await rt.mergejob.stop()
             await rt.observer.stop()
@@ -168,8 +187,9 @@ class Orchestrator(History):
 
     async def _may_start(self, cfg: RunConfig, team_size: int) -> None:
         """A team of this size, on these models, can be started here; else the HTTP error that says why not."""
-        if not self.crew.available:
-            raise HTTPException(503, self.crew.problem)
+        problem = await self.readers_problem()
+        if problem is not None:
+            raise HTTPException(503, problem)
         if team_size > MAX_TEAM:
             raise HTTPException(422, f"a team has {MAX_TEAM} helpers at most: Kiro Crew runs a handful of unattended "
                                      "turns at a time and the rest wait in line")
@@ -177,7 +197,7 @@ class Orchestrator(History):
             offered = await self.models()
         except CrewError as e:
             raise HTTPException(503, f"the Kiro Crew gateway cannot be asked for its models: {e}") from e
-        wanted = {crew_model(m) for m in (cfg.models.lead, cfg.models.helper, cfg.models.planner)}
+        wanted = {crew_model(m) for m in cfg.models.model_dump().values()}
         missing = sorted(wanted - set(offered))
         if offered and missing:
             raise HTTPException(422, f"the Kiro Crew gateway offers no model named {', '.join(missing)} "
@@ -509,7 +529,8 @@ class Orchestrator(History):
 
     async def system_status(self) -> dict:
         s = self.core.settings
-        problem, offered = self.crew.problem, []
+        readers, offered = await self.readers(), []
+        problem = readers["problem"]
         if problem is None:
             try:
                 offered = await self.models()
@@ -519,10 +540,11 @@ class Orchestrator(History):
             db_ok = await self.core.db.fetchval("SELECT 1") == 1
         except Exception:  # noqa: BLE001
             db_ok = False
+        kept = bool(readers["threads"])         # the monitor's verdicts come from sessions that are kept
         return {"region": s.region, "public_url": s.public_url,
                 "sessions": {"available": problem is None, "gateway": self.crew.origin or None, "agent": WORKER_AGENT,
-                             "open": len(self.sessions), "models": offered, "credit_usd": s.credit_usd, "problem": problem},
+                             "open": len(self.sessions), "models": offered, "credit_usd": s.credit_usd, "problem": problem,
+                             "monitor_kept": kept},
                 "database": {"file": str(self.core.db.path), "ok": db_ok},
                 "github": {"owner": s.github_owner, "token_present": self.github.configured, "login": await self.github.login()},
-                "prices": {k: list(v) for k, v in PRICES.items()}, "posture": boundary(problem),
-                "acceptance_dir": ACCEPTANCE_DIR}
+                "posture": boundary(problem, kept), "acceptance_dir": ACCEPTANCE_DIR}

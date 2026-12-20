@@ -93,6 +93,8 @@ export default function EconomicsPage() {
   const tl = useTimeline();
   const coarse = useCoarse();
   const series = useMemo(() => buildSeries(tl, coarse), [tl, coarse]);
+  // Kiro Crew meters credits and counts no tokens: only a run from when the control plane asked Amazon Bedrock has any
+  const tokens = coarse.counters.tokens_in + coarse.counters.tokens_out > 0;
   return (
     <Page
       num={meta.num} title={t(meta.labelKey)} sub={t('econ.sub')}
@@ -105,8 +107,8 @@ export default function EconomicsPage() {
       <BudgetCard />
       <RoundsCard />
       <CostCard series={series} />
-      <ByAgentCard coarse={coarse} />
-      <TokensCard series={series} />
+      <ByAgentCard coarse={coarse} wide={!tokens} />
+      {tokens && <TokensCard series={series} />}
       <TimeSpentCard end={series.end} />
       <ThroughputCard end={series.end} />
       <AgentTableCard coarse={coarse} />
@@ -350,7 +352,7 @@ function CostCard({ series }: { series: Series }) {
 
 const TOP_AGENTS = 32;
 
-function ByAgentCard({ coarse }: { coarse: Coarse }) {
+function ByAgentCard({ coarse, wide }: { coarse: Coarse; wide: boolean }) {
   const t = useT();
   const c = useThemeColors();
   const { agents } = coarse;
@@ -381,7 +383,7 @@ function ByAgentCard({ coarse }: { coarse: Coarse }) {
 
   return (
     <Card
-      span={7} title={t('econ.byAgent.title')} num="7.4" caption={t('econ.byAgent.caption')}
+      span={wide ? 12 : 7} title={t('econ.byAgent.title')} num="7.4" caption={t('econ.byAgent.caption')}
       actions={ranked.length > TOP_AGENTS && <span>{t('econ.byAgent.showing', { n: TOP_AGENTS, total: fmtInt(ranked.length) })}</span>}
     >
       {ranked.length === 0 || (ranked[0]?.cost_usd ?? 0) <= 0 ? <EmptyState compact title={t('econ.byAgent.none')} /> : (

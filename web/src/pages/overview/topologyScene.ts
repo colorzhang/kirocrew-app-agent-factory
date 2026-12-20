@@ -73,6 +73,7 @@ interface Readings {
   checked: number; flagged: number; blocked: number; logged: number;
   cost: number; budget: number;
   tokIn: number; tokOut: number; llm: number;
+  credits: number;            // Kiro credits; at a replay cursor, the cost there at the run's own rate
   branches: number | null; merged: number; commits: number | null;
   reads: number; writes: number;
   tables: string[];
@@ -263,6 +264,7 @@ export class TopologyScene {
         logged: v.tool_calls + v.llm_calls + v.sql_reads + v.sql_writes + v.git_pushes,
         cost: v.cost_usd, budget,
         tokIn: v.tokens_in + v.cache_read, tokOut: v.tokens_out, llm: v.llm_calls,
+        credits: c.cost_usd > 0 ? (v.cost_usd * c.credits) / c.cost_usd : 0,
         branches: null, merged: v.mrs_merged, commits: null,
         reads: v.sql_reads, writes: v.sql_writes, tables, findings: null, findingsOpen: 0,
       };
@@ -275,6 +277,7 @@ export class TopologyScene {
       logged: c.tool_calls + c.llm_calls + c.sql_reads + c.sql_writes + c.sql_ddl + c.git_pushes + c.git_fetches,
       cost: c.cost_usd, budget,
       tokIn: c.tokens_in + c.cache_read + c.cache_write, tokOut: c.tokens_out, llm: c.llm_calls,
+      credits: c.credits,
       branches, merged: c.mrs_merged, commits: c.commits,
       reads: c.sql_reads, writes: c.sql_writes + c.sql_ddl, tables: st.tables.map((t) => t.name),
       findings: c.findings, findingsOpen: c.findings_open,
@@ -925,8 +928,12 @@ export class TopologyScene {
         const strip = (id: string | undefined) => (id ? id.replace(/^.*claude-/, '') : '–');
         if (m) chips(px, chipY, pw, chipRows, [{ pre: 'lead', text: strip(m.lead) }, { pre: 'helper', text: strip(m.helper) }, { pre: 'monitor', text: strip(m.monitor) }]);
         const cw = pw / 3;
-        stat(px, statY, translate('overview.topo.tokIn'), num('tokIn', rd.tokIn), c.ink, cw - 6);
-        stat(px + cw, statY, translate('overview.topo.tokOut'), num('tokOut', rd.tokOut), c.ink, cw - 6);
+        if (rd.tokIn + rd.tokOut > 0) {       // a run from when the control plane asked Amazon Bedrock: it has token counts
+          stat(px, statY, translate('overview.topo.tokIn'), num('tokIn', rd.tokIn), c.ink, cw - 6);
+          stat(px + cw, statY, translate('overview.topo.tokOut'), num('tokOut', rd.tokOut), c.ink, cw - 6);
+        } else {
+          stat(px, statY, translate('overview.topo.credits'), num('credits', rd.credits), c.ink, cw * 2 - 6);
+        }
         stat(px + cw * 2, statY, translate('overview.topo.llmCalls'), num('llm', rd.llm), c.violet, cw - 6);
       } else if (t === 1) {
         const mainText = 'main';

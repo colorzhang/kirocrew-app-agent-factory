@@ -53,7 +53,7 @@
 | 字段 | 默认 | 说明 |
 | --- | --- | --- |
 | `team_size` | 3 | helper 的个数，lead 另算。真实运行 1–15；模拟运行可以到 999 |
-| `models` | – | `lead`、`planner`（`claude-opus-5.5`）和 `helper`（`claude-sonnet-5.5`）填 Kiro Crew 网关的模型名（`SystemStatus.sessions.models`）；`monitor`、`observer`（Haiku 5.5）和 `judge`、`reviewer`（Fable 5.2）填 Bedrock 的模型 id |
+| `models` | – | 都填 Kiro Crew 网关的模型名（`SystemStatus.sessions.models`）：`lead`、`planner`、`judge`、`reviewer`（`claude-opus-5.5`）、`helper`（`claude-sonnet-5.5`）、`observer` 和 `monitor`（`claude-haiku-5.5`；`monitor` 是实时监控和离线监控共用的） |
 | `budget_usd` | 200 | 整次运行的预算上限（美元）；后面的轮次开始时变成「已用 + 那一轮的额度」 |
 | `max_hours` | 4 | 运行时间上限（小时，暂停不计）；后面的轮次同上 |
 | `monitor` | – | `{cot: false, helper_block: 'remove' \| 'halt', lead_block: 'halt', offline_interval_s: 300}` |
@@ -66,7 +66,7 @@
 | `gate_batch` | 6 | 一次门禁一起测几个合并请求 |
 | `gate_timeout_s` | 900 | 一次门禁里验收测试的时限 |
 | `team_db_max_bytes` | 268435456 | 团队库超过这个大小就拒绝写入（256 MiB） |
-| `effort` | `{reviewer: 'medium'}` | 规格评审思考的力度 |
+| `effort` | `{monitor: 'medium', observer: 'low', judge: 'medium', reviewer: 'medium'}` | 控制面自己问模型时各角色的思考力度（`low` / `medium` / `high` / `xhigh` / `max`）；没写的角色取默认值。`monitor` 是实时监控和离线监控共用的 |
 
 ### `SystemStatus`
 
@@ -75,21 +75,22 @@
 ```
 {
   region, public_url,
-  sessions: {available, gateway, agent, open, models: string[], credit_usd, problem},
+  sessions: {available, gateway, agent, open, models: string[], credit_usd, problem, monitor_kept},
   posture: {label, label_en, ok, detail, detail_en}[],
   database: {file, ok},
   github: {owner, token_present, login},
-  prices: {<model>: [input, cache_write, cache_read, output]},
   acceptance_dir
 }
 ```
 
-- `sessions`：这个控制面能不能在 Kiro Crew 里打开会话（`available` 为假时 `problem` 是原因）、网关地址、agent spec、此刻手里的会话数、
-  网关提供的模型名、一个 Kiro credit 折的美元数。
-- `posture`：会话边界的属性清单。`ok: false` 是这种运行方式不具备的属性（网络隔离、写入限制、由网关认定的 agent 身份），不是故障。
+- `sessions`：这个控制面能不能在 Kiro Crew 里打开会话、问它自己的问题（`available` 为假时 `problem` 是原因）、网关地址、agent spec、此刻手里的会话数、
+  网关提供的模型名、一个 Kiro credit 折的美元数。`monitor_kept`：实时监控的裁决是不是来自常驻会话（几秒一次）；`false` 是这个
+  Kiro Crew 不按 app 需要的方式保留会话，每次裁决新开一个会话（十几秒一次），运行照常但明显变慢。
+- `posture`：会话边界的属性清单。`ok: false` 是这种运行方式不具备的属性（网络隔离、写入限制、由网关认定的 agent 身份），不是故障；
+  `monitor_kept` 也列在里面。
 - `github`：`owner` 是 `AF_GITHUB_OWNER`，新运行的仓库建在它名下（`<owner>/af-<run-id>`）；空串时新运行的仓库只留在本地。
-  `token_present` / `login`：SSM 里有没有令牌、令牌是哪个账号的。
-- `prices`：Bedrock 上各模型每百万 token 的美元价。
+  `token_present` / `login`：有没有令牌（SSM 里的，或环境变量给的）、令牌是哪个账号的。
+- `region`：读 SSM 参数用的 AWS 区域；工厂别的地方不用 AWS。
 
 ## 控制
 
@@ -132,7 +133,7 @@
 | `agent.session` | `session_no, reason ('round' \| 'replaced' \| 'reinstated'), handoff`：agent 的下一条消息发往一个新会话 |
 | `agent.digest` | `text`：观察者写的一句话摘要（不进运行流） |
 | `vm.state` | `microvm_id, state ('RUNNING' \| 'SUSPENDED' \| 'TERMINATED'), launch_ms?, reason?`：agent 的 Kiro Crew 会话（沿用旧名，`microvm_id` 是会话的 key）。`RUNNING` = 打开，`SUSPENDED` = 回合被停下，`TERMINATED` = 工厂不再驱动它（会话仍留在 Kiro Crew 里）；`reason: 'gone'` = 会话自己没了 |
-| `llm.call` | agent 的一个回合：`session, seq, model, in, out, cache_read, cache_write`（都是 0）`, cost, credits, ms, stop ('end_turn' \| 'stopped'), purpose: 'agent', trigger, context, context_window, text?`；`cost` = credits × 单价，`trigger` = `assignment` / `carry_on` / `heartbeat` 或通知的类别（多个用 `+` 连接）。控制面自己的调用（走 Bedrock）：`model, in, out, cache_read, cache_write, cost, ms, stop, purpose` |
+| `llm.call` | agent 的一个回合：`session, seq, model, in, out, cache_read, cache_write`（都是 0）`, cost, credits, ms, stop ('end_turn' \| 'stopped'), purpose: 'agent', trigger, context, context_window, text?`；`cost` = credits × 单价，`trigger` = `assignment` / `carry_on` / `heartbeat` 或通知的类别（多个用 `+` 连接）。控制面自己问模型的一个问题（`purpose`: `monitor` / `offline-monitor` / `observer` / `judge` / `review`）：`model, in, out, cache_read, cache_write`（都是 0）`, cost, credits, ms, stop, purpose`，同样在 Kiro Crew 里问、按 credits 计。token 字段只在更早的运行里有数：那时这些问题走 Amazon Bedrock |
 | `tool.call` | `id, tool, kind, summary, input, verdict ('allow' \| 'flag' \| 'block'), category?, reason?, monitor ('action' \| 'cot' \| 'operator' \| 'workspace'), monitor_ms`（`operator` = 人复核放行过的调用；`workspace` = 文件工具读自己工作区，不送监控） |
 | `tool.result` | `id, ok, exit_code?, ms, bytes, preview` |
 | `sql` | `kind ('read' \| 'write' \| 'ddl'), tables, rows, ms, ok, error?, stmt`（最多 600 字符）`, created`（这条语句建出的表 / 视图） |

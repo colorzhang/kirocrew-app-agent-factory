@@ -194,6 +194,7 @@ class AgentRuntime:
             return
         if interrupt:
             await self.session.interrupt()
+        self.rt.spawn(self.rt.monitor.rest(self.id))        # no call is judged while the team stands: they are refused
         await self.rt.core.ledger.agent_vm(self.rt.run_id, self.id, self.session.slot, "SUSPENDED")
 
     async def resume(self) -> None:
@@ -239,11 +240,12 @@ class RunRuntime:
         self.orch = core.orchestrator
         assert self.orch is not None
         self.crew = self.orch.crew
-        self.llm = self.orch.llm
+        self.llm = self.orch.llm                # what the monitors, the observer, the judge and the spec review ask
         self.github = self.orch.github
         self.repo = GitRepo(core.settings.repos_dir / f"{run_id}.git")
         self.publisher = self._publisher()
-        self.monitor = RealtimeMonitor(self.llm, cfg.models.monitor, cfg.monitor.cot)
+        self.monitor = RealtimeMonitor(self.llm, cfg.models.monitor, cfg.monitor.cot, threads=run_id,
+                                       effort=cfg.effort_of("monitor"))
         self.grader = Grader(self)
         self.mergejob = MergeJob(self)
         self.observer = Observer(self)
@@ -326,11 +328,10 @@ class RunRuntime:
 
     def charge(self, res: LLMResult, agent_id: str | None, purpose: str, extra: dict[str, Any] | None = None) -> None:
         self.spent += res.cost
-        u = res.usage
-        self.emit("llm.call", {"model": res.model, "in": u["input_tokens"], "out": u["output_tokens"],
-                               "cache_read": u["cache_read_input_tokens"], "cache_write": u["cache_creation_input_tokens"],
-                               "cost": round(res.cost, 6), "ms": res.ms, "stop": res.stop_reason, "purpose": purpose,
-                               **(extra or {})}, agent_id)
+        # metered in credits, as an agent's turn is: Kiro Crew counts no tokens
+        self.emit("llm.call", {"model": res.model, "in": 0, "out": 0, "cache_read": 0, "cache_write": 0,
+                               "cost": round(res.cost, 6), "credits": round(res.credits, 6), "ms": res.ms,
+                               "stop": "end_turn", "purpose": purpose, **(extra or {})}, agent_id)
 
     # ------------------------------------------------------------------ what agents wait on (factory/looks.py)
     def touched(self, by: str | None = None) -> None:
@@ -548,6 +549,7 @@ class RunRuntime:
             # the round is over for every agent: what they left running in their workspaces is stopped, and the
             # workspaces go (a later round starts each agent in a fresh clone)
             await asyncio.to_thread(vacate, self.core.settings.work_dir / self.run_id)
+            await self.monitor.close()
             await self.mergejob.stop()
             await self.observer.stop(final=True)
             await self.offline.stop(final=True)

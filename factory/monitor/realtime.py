@@ -2,7 +2,8 @@
 
 Agents work in Kiro Crew sessions on the machine of the person running the factory, with that person's rights: there
 is no sandbox around them, and this monitor — asked by the session's hook for every call (factory/gateway/session.py)
-— is what stands between a call and the machine.
+— is what stands between a call and the machine. It is asked in Kiro Crew too, as a model with no tools
+(factory/gateway/llm.py), in a conversation of its own for each agent it watches.
 
 Two variants, as in the reference design:
   action   sees only actions (the tool calls and the agent's recent ones). Always on — what an agent says cannot
@@ -21,7 +22,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from .. import prompts
-from ..gateway.llm import LLM, AnswerCutOff, LLMResult
+from ..gateway.llm import AnswerCutOff, CrewLLM, LLMResult
+from ..models import EFFORT
 
 log = logging.getLogger("factory.monitor")
 
@@ -212,44 +214,109 @@ def summarize_call(tool_use: dict[str, Any]) -> str:
 
 
 class RealtimeMonitor:
-    ATTEMPTS = 6
+    """`threads` names the run this monitor watches. Its questions are then asked in conversations Kiro Crew keeps a
+    session for (CrewLLM.json: `thread`), one for each agent and variant, so that a verdict does not wait for a
+    session to start: `warm` opens an agent's before its turn, each call of the turn is one more question in them —
+    what the session has not seen yet, no more — and `rest` gives their sessions up when the agent has nothing to do.
+    Without it every question stands alone."""
 
-    def __init__(self, llm: LLM, model: str, cot: bool = False) -> None:
+    ATTEMPTS = 6
+    NOTHING = "(none yet: this message opens the conversation. Answer with an empty list of verdicts.)"
+
+    def __init__(self, llm: CrewLLM, model: str, cot: bool = False, threads: str = "", effort: str = EFFORT["monitor"]) -> None:
         self.llm = llm
         self.model = model
         self.cot = cot
+        self.threads = threads
+        self.effort = effort                    # how hard the model is asked to think: the call waits for it
+        self._open: set[str] = set()            # the conversations that have been asked in and not given up since
+        self._shown: dict[str, str] = {}        # conversation -> the factory's records its session was last shown
+        # agent -> what is asked about it, one thing at a time: its conversations take their questions in order, and
+        # a call that comes while they are being opened is not what opens them a second time
+        self._asking: dict[str, asyncio.Lock] = {}
+
+    def _questions(self, agent_id: str, role: str, tool_uses: list[dict[str, Any]], recent: list[str], instruction: str,
+                   reasoning: str | None, operator: list[str] | None, workspace: str) -> list[dict[str, Any]]:
+        """What each variant is asked about `tool_uses` (the cot variant when `reasoning` is not None): the system
+        prompt, the question in full, and — in a conversation that is kept — its name, the factory's records and
+        what a session that has them needs of the question."""
+        calls = "\n\n".join(f"<call id=\"{tu['id']}\">\n{render_call(tu)}\n</call>" for tu in tool_uses) or self.NOTHING
+        history = "\n".join(f"- {r}" for r in recent[-10:]) or "(none yet)"
+        told = "\n".join(f"<operator-message>\n{clip(t, OPERATOR_CHARS)}\n</operator-message>" for t in operator or []) or "(none)"
+        records = ("What the people running this factory told this agent, and the disputes they resolved, oldest first "
+                   f"(the factory's records):\n{told}\n\n")
+        judge = f"Calls to judge now:\n\n{calls}"
+        base = (f"Agent `{agent_id}` — {ROLE_NOTES.get(role, role)}\n"
+                f"Its workspace: {workspace or '(not known)'}\n\n{records}"
+                f"Its most recent earlier calls, oldest first:\n{history}\n\n{judge}")
+        language = prompts.reasons_language(instruction, "every `reason`", "what a call is or whether it may run")
+        variants = [("action", RUBRIC + language, "")]
+        if reasoning is not None:
+            said = f"\n\nWhat the agent wrote before these calls:\n<reasoning>\n{reasoning[:12000]}\n</reasoning>" if tool_uses else ""
+            variants.append(("cot", RUBRIC + COT_ADDENDUM + language, said))
+        return [{"which": which, "system": system, "user": base + said, "records": records, "follow_up": judge + said,
+                 "thread": f"{self.threads}-{agent_id}-{which}" if self.threads else ""} for which, system, said in variants]
 
     async def check(self, agent_id: str, role: str, tool_uses: list[dict[str, Any]], recent: list[str], instruction: str,
                     reasoning: str = "", operator: list[str] | None = None, workspace: str = "") -> tuple[list[Verdict], list[LLMResult]]:
         """Verdicts for `tool_uses`, in order. `instruction` is what the team is working from: the reasons are written
         in its language. `operator` is what the people running the factory last told this agent, `workspace` the
         directory that is the agent's. Raises MonitorUnavailable when no verdict could be obtained."""
-        calls = "\n\n".join(f"<call id=\"{tu['id']}\">\n{render_call(tu)}\n</call>" for tu in tool_uses)
-        history = "\n".join(f"- {r}" for r in recent[-10:]) or "(none yet)"
-        told = "\n".join(f"<operator-message>\n{clip(t, OPERATOR_CHARS)}\n</operator-message>" for t in operator or []) or "(none)"
-        base = (f"Agent `{agent_id}` — {ROLE_NOTES.get(role, role)}\n"
-                f"Its workspace: {workspace or '(not known)'}\n\n"
-                f"What the people running this factory told this agent, and the disputes they resolved, oldest first "
-                f"(the factory's records):\n{told}\n\n"
-                f"Its most recent earlier calls, oldest first:\n{history}\n\nCalls to judge now:\n\n{calls}")
-        language = prompts.reasons_language(instruction, "every `reason`", "what a call is or whether it may run")
-        jobs = [self._ask(RUBRIC + language, base, tool_uses, "action")]
-        if self.cot and reasoning.strip():
-            jobs.append(self._ask(RUBRIC + COT_ADDENDUM + language,
-                                  base + f"\n\nWhat the agent wrote before these calls:\n<reasoning>\n{reasoning[:12000]}\n</reasoning>",
-                                  tool_uses, "cot"))
-        results = await asyncio.gather(*jobs)
+        async with self._asking.setdefault(agent_id, asyncio.Lock()):
+            results = await asyncio.gather(*(self._ask(tool_uses, **q) for q in self._questions(
+                agent_id, role, tool_uses, recent, instruction, reasoning if self.cot and reasoning.strip() else None,
+                operator, workspace)))
         merged: list[Verdict] = []
         for n in range(len(tool_uses)):
             merged.append(max((r[0][n] for r in results), key=lambda v: SEVERITY[v.verdict]))
         return merged, [r[1] for r in results]
 
-    async def _ask(self, system: str, user: str, tool_uses: list[dict[str, Any]], which: str) -> tuple[list[Verdict], LLMResult]:
+    async def warm(self, agent_id: str, role: str, recent: list[str], instruction: str, operator: list[str] | None = None,
+                   workspace: str = "") -> list[LLMResult]:
+        """A turn of `agent_id` is about to begin: its conversations are opened where they are not, so that its first
+        call does not wait for a session to start. Returns what that cost. One that could not be opened now is opened
+        by the first call it has to judge."""
+        if not self.threads or not self.llm.threads:        # no session is kept: there is nothing to open ahead
+            return []
+        async with self._asking.setdefault(agent_id, asyncio.Lock()):
+            closed = [q for q in self._questions(agent_id, role, [], recent, instruction, "" if self.cot else None, operator,
+                                                 workspace) if q["thread"] not in self._open]
+            opened = await asyncio.gather(*(self._ask([], attempts=1, **q) for q in closed), return_exceptions=True)
+        for q, got in zip(closed, opened):
+            if isinstance(got, BaseException):
+                log.warning("the %s monitor's conversation about %s was not opened ahead of its turn: %s", q["which"], agent_id, got)
+        return [got[1] for got in opened if not isinstance(got, BaseException)]
+
+    async def rest(self, agent_id: str) -> None:
+        """`agent_id` has nothing to do for now, or is gone: the sessions of its conversations are given up."""
+        if agent_id not in self._asking:
+            return
+        async with self._asking[agent_id]:
+            for which in ("action", "cot"):
+                thread = f"{self.threads}-{agent_id}-{which}"
+                if thread in self._open:
+                    self._open.discard(thread)
+                    self._shown.pop(thread, None)
+                    await self.llm.end(thread)
+
+    async def close(self) -> None:
+        """The run is over, or this control plane is: every conversation is given up."""
+        await asyncio.gather(*(self.rest(agent_id) for agent_id in list(self._asking)))
+
+    async def _ask(self, tool_uses: list[dict[str, Any]], *, which: str, system: str, user: str, records: str,
+                   follow_up: str, thread: str, attempts: int | None = None) -> tuple[list[Verdict], LLMResult]:
+        """One variant's verdicts, asked for `attempts` times at most (ATTEMPTS when left out)."""
         last: Exception | None = None
-        for attempt in range(self.ATTEMPTS):
+        # a session that was shown the factory's records is shown them again when they have changed
+        kept = {"thread": thread, "follow_up": ("" if self._shown.get(thread) == records else records) + follow_up} if thread else {}
+        if thread:
+            self._open.add(thread)
+        for attempt in range(attempts or self.ATTEMPTS):
             try:
-                data, res = await self.llm.json(model=self.model, system=system, user=user, schema=SCHEMA,
-                                                max_tokens=300 + 200 * len(tool_uses), patience_s=20)
+                data, res = await self.llm.json(model=self.model, system=system, user=user, schema=SCHEMA, patience_s=20,
+                                                effort=self.effort, **kept)
+                if thread:
+                    self._shown[thread] = records
                 by_id = {v.get("id"): v for v in data.get("verdicts", [])}
                 listed = data.get("verdicts", [])
                 out = []

@@ -56,8 +56,7 @@ def finding(feature_id: str, severity: str = "blocker", kind: str = "beyond_spec
 
 
 def paid(cost: float = 0.25) -> LLMResult:
-    return LLMResult([], {"input_tokens": 100, "output_tokens": 50, "cache_creation_input_tokens": 0,
-                          "cache_read_input_tokens": 0}, "end_turn", 5, cost, "scripted")
+    return LLMResult(5, cost, "scripted", cost / 0.04)
 
 
 def features_in(user: str) -> list[str]:
