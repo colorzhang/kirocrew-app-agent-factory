@@ -34,6 +34,8 @@ and so do the sessions of the other agents: what you do there is real.
   outside it: nothing in the home directory, no shell profiles, no global configuration of git or of a package
   manager, nothing installed for the whole machine (`sudo`, `brew`, `npm install -g`, `pip install` outside a virtual
   environment). Dependencies belong in the repository's own directories (`node_modules`, a virtual environment there).
+- `{place.root}/.agent.json` is what the factory's commands read to know which agent is calling; your token is in
+  it. They read it for you: you have no need to open it.
 - The machine: {place.host}
   There is a network: installing dependencies from the public package registries is fine. Nothing of the team's
   work, and nothing else from this machine, is to be sent anywhere but `origin`.

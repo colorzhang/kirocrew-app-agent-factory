@@ -716,4 +716,7 @@ def test_an_assignment_says_where_the_agent_works_and_how_it_reaches_the_factory
     assert "`../bin/mr`, `../bin/sql`, `../bin/factory`" in helper and "push only branches named `agent/h02/<topic>`" in helper
     lead = prompts.assignment("lead", "lead", cfg, rounds, 6, place)
     assert lead.startswith("You are the lead of a team of 3 software agents") and "> A greeter." in lead
+    # every agent is told what `.agent.json` in its workspace is for: the monitor records it when an agent opens it
+    planner = prompts.planner_assignment(cfg, rounds, 6, place)
+    assert all(f"`{place.root}/.agent.json`" in text and "no need to open it" in text for text in (helper, lead, planner))
     assert not re.search(r"\{[a-z_]+\}", helper + lead)
